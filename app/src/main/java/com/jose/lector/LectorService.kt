@@ -2,6 +2,7 @@ package com.jose.lector
 
 import android.accessibilityservice.AccessibilityService
 import android.media.AudioAttributes
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import android.view.accessibility.AccessibilityEvent
@@ -13,6 +14,7 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private var listo = false
     private var ultimoTexto = ""
+    private var ignorarFocoHasta = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -28,20 +30,25 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
                     .build()
             )
             tts?.language = Locale("es", "MX")
-            elegirVozRapida()
+            val local = elegirVozRapida()
             tts?.setSpeechRate(1.3f)
             listo = true
-            hablar("Faro activado")
+            if (local) {
+                hablar("Faro activado, voz local")
+            } else {
+                hablar("Faro activado, voz en línea o predeterminada")
+            }
         }
     }
 
-    private fun elegirVozRapida() {
-        val voces = tts?.voices ?: return
+    private fun elegirVozRapida(): Boolean {
+        val voces = tts?.voices ?: return false
         val mejor = voces
             .filter { it.locale.language == "es" && !it.isNetworkConnectionRequired }
             .sortedWith(compareBy<Voice>({ it.locale.country != "MX" }, { it.latency }))
-            .firstOrNull()
-        if (mejor != null) tts?.setVoice(mejor)
+            .firstOrNull() ?: return false
+        tts?.setVoice(mejor)
+        return true
     }
 
     override fun onAccessibilityEvent(evento: AccessibilityEvent?) {
@@ -51,12 +58,19 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
             AccessibilityEvent.TYPE_VIEW_HOVER_ENTER,
             AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED,
             AccessibilityEvent.TYPE_VIEW_FOCUSED -> {
-                val texto = textoRapido(evento) ?: textoDelNodo(evento.source, 0)
+                if (evento.eventType == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED &&
+                    SystemClock.uptimeMillis() < ignorarFocoHasta
+                ) return
+                val rapido = textoRapido(evento)
+                if (rapido != null && rapido == ultimoTexto) return
+                val nodo = evento.source
+                if (nodo != null && !esLegible(nodo)) return
+                val texto = rapido ?: textoDelNodo(nodo, 0)
                 if (texto.isNullOrBlank() || texto == ultimoTexto) return
                 ultimoTexto = texto
                 hablar(texto)
                 if (evento.eventType == AccessibilityEvent.TYPE_VIEW_HOVER_ENTER) {
-                    evento.source?.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
+                    nodo?.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
                 }
             }
             AccessibilityEvent.TYPE_VIEW_CLICKED -> {
@@ -73,6 +87,65 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
                 if (!texto.isNullOrBlank()) hablar(texto)
             }
         }
+    }
+
+    override fun onGesture(gestureId: Int): Boolean {
+        if (!listo) return false
+        return when (gestureId) {
+            GESTURE_SWIPE_RIGHT -> {
+                moverFoco(true)
+                true
+            }
+            GESTURE_SWIPE_LEFT -> {
+                moverFoco(false)
+                true
+            }
+            GESTURE_SWIPE_DOWN_AND_LEFT -> performGlobalAction(GLOBAL_ACTION_BACK)
+            GESTURE_SWIPE_UP_AND_LEFT -> performGlobalAction(GLOBAL_ACTION_HOME)
+            GESTURE_SWIPE_LEFT_AND_UP -> performGlobalAction(GLOBAL_ACTION_RECENTS)
+            GESTURE_SWIPE_RIGHT_AND_DOWN -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+            else -> false
+        }
+    }
+
+    private fun moverFoco(adelante: Boolean) {
+        val raiz = rootInActiveWindow ?: return
+        val lista = mutableListOf<AccessibilityNodeInfo>()
+        recolectar(raiz, lista)
+        if (lista.isEmpty()) return
+        val actual = raiz.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)
+        val posicion = lista.indexOfFirst { it == actual }
+        val destino = if (posicion == -1) {
+            if (adelante) 0 else lista.size - 1
+        } else if (adelante) {
+            minOf(posicion + 1, lista.size - 1)
+        } else {
+            maxOf(posicion - 1, 0)
+        }
+        val nodo = lista[destino]
+        ignorarFocoHasta = SystemClock.uptimeMillis() + 200
+        nodo.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
+        val texto = textoDelNodo(nodo, 0)
+        if (!texto.isNullOrBlank()) {
+            ultimoTexto = texto
+            hablar(texto)
+        }
+    }
+
+    private fun recolectar(nodo: AccessibilityNodeInfo?, lista: MutableList<AccessibilityNodeInfo>) {
+        if (nodo == null || !nodo.isVisibleToUser) return
+        if (esLegible(nodo)) {
+            lista.add(nodo)
+            if (nodo.isClickable) return
+        }
+        for (i in 0 until nodo.childCount) {
+            recolectar(nodo.getChild(i), lista)
+        }
+    }
+
+    private fun esLegible(nodo: AccessibilityNodeInfo): Boolean {
+        return nodo.isClickable || nodo.isCheckable ||
+            !nodo.text.isNullOrBlank() || !nodo.contentDescription.isNullOrBlank()
     }
 
     private fun textoRapido(evento: AccessibilityEvent): String? {
