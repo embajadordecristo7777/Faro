@@ -4,5 +4,6 @@
     android:accessibilityFeedbackType="feedbackSpoken"
     android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows|flagRequestTouchExplorationMode|flagIncludeNotImportantViews"
     android:canRetrieveWindowContent="true"
+    android:canRequestTouchExplorationMode="true"
     android:notificationTimeout="0"
     android:description="@string/descripcion_servicio" />
