@@ -15,12 +15,38 @@ import android.speech.tts.Voice
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 
 class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
+
+    private class Ubicacion(val indice: Int, val nodo: AccessibilityNodeInfo)
+
+    private val modos = listOf(
+        "Elementos",
+        "Encabezados",
+        "Botones",
+        "Elementos de lista",
+        "Celdas de tabla",
+        "Campos de texto",
+        "Casillas e interruptores",
+        "Imágenes",
+        "Caracteres",
+        "Palabras",
+        "Líneas",
+        "Frases",
+        "Párrafos"
+    )
+    @Volatile private var modo = 0
+
+    private var lecturaNodo: AccessibilityNodeInfo? = null
+    private var lecturaTexto = ""
+    private var lecturaModo = -1
+    private var lecturaSegmentos: List<IntRange> = emptyList()
+    private var lecturaIndice = -1
 
     private var tts: TextToSpeech? = null
     private var listo = false
@@ -127,15 +153,18 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
                 ) return
                 val rapido = textoRapido(evento)
                 if (rapido != null && rapido == ultimoTexto) return
-                val nodo = evento.source
-                if (nodo != null && !esLegible(nodo)) return
+                var nodo: AccessibilityNodeInfo? = null
+                if (rapido == null || !esClaseHoja(evento.className?.toString())) {
+                    nodo = evento.source
+                    if (nodo != null && !esLegible(nodo)) return
+                }
                 val texto = rapido ?: textoDelNodo(nodo, 0)
                 if (texto.isNullOrBlank() || texto == ultimoTexto) return
                 ultimoTexto = texto
                 hablar(texto)
                 avisoElemento()
                 if (evento.eventType == AccessibilityEvent.TYPE_VIEW_HOVER_ENTER) {
-                    ultimoNodo = nodo
+                    ultimoNodo = nodo ?: evento.source
                 }
             }
             AccessibilityEvent.TYPE_VIEW_CLICKED -> {
@@ -172,18 +201,26 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
         ultimoNodo = null
         return when (gestureId) {
             GESTURE_SWIPE_RIGHT -> {
-                trabajo.execute { moverFoco(true) }
+                trabajo.execute { moverSegunModo(true) }
                 true
             }
             GESTURE_SWIPE_LEFT -> {
-                trabajo.execute { moverFoco(false) }
+                trabajo.execute { moverSegunModo(false) }
                 true
             }
             GESTURE_SWIPE_UP -> {
-                trabajo.execute { irAlExtremo(true) }
+                cambiarModo(1)
                 true
             }
             GESTURE_SWIPE_DOWN -> {
+                cambiarModo(-1)
+                true
+            }
+            GESTURE_SWIPE_UP_AND_RIGHT -> {
+                trabajo.execute { irAlExtremo(true) }
+                true
+            }
+            GESTURE_SWIPE_LEFT_AND_DOWN -> {
                 trabajo.execute { irAlExtremo(false) }
                 true
             }
@@ -200,7 +237,10 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
             GESTURE_SWIPE_LEFT_AND_UP -> accionGlobal(GLOBAL_ACTION_RECENTS)
             GESTURE_SWIPE_RIGHT_AND_DOWN -> accionGlobal(GLOBAL_ACTION_NOTIFICATIONS)
             GESTURE_SWIPE_DOWN_AND_RIGHT -> accionGlobal(GLOBAL_ACTION_QUICK_SETTINGS)
-            GESTURE_SWIPE_UP_AND_RIGHT -> accionGlobal(GLOBAL_ACTION_POWER_DIALOG)
+            GESTURE_SWIPE_RIGHT_AND_UP -> {
+                decirHoraYBateria()
+                true
+            }
             GESTURE_SWIPE_UP_AND_DOWN -> {
                 tts?.stop()
                 vibrar(25)
@@ -208,14 +248,6 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
             }
             GESTURE_SWIPE_DOWN_AND_UP -> {
                 if (ultimoHablado.isNotBlank()) hablar(ultimoHablado, true)
-                true
-            }
-            GESTURE_SWIPE_LEFT_AND_DOWN -> {
-                decirHora()
-                true
-            }
-            GESTURE_SWIPE_RIGHT_AND_UP -> {
-                decirBateria()
                 true
             }
             else -> false
@@ -227,55 +259,101 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
         return performGlobalAction(codigo)
     }
 
-    private fun decirHora() {
-        val formato = SimpleDateFormat("h:mm a", Locale("es", "MX"))
-        hablar("Hora, " + formato.format(Date()), true)
+    private fun cambiarModo(sentido: Int) {
+        modo = (modo + sentido + modos.size) % modos.size
+        vibrar(20)
+        hablar(modos[modo], true)
     }
 
-    private fun decirBateria() {
+    private fun decirHoraYBateria() {
+        val formato = SimpleDateFormat("h:mm a", Locale("es", "MX"))
         val administrador = getSystemService(BatteryManager::class.java)
         val nivel = administrador?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+        var frase = "Hora, " + formato.format(Date())
         if (nivel >= 0) {
-            hablar("Batería al $nivel por ciento", true)
-        } else {
-            hablar("Batería no disponible", true)
+            frase += ". Batería al $nivel por ciento"
         }
+        hablar(frase, true)
+    }
+
+    private fun moverSegunModo(adelante: Boolean) {
+        when (modo) {
+            0 -> moverFoco(adelante)
+            1 -> moverPorTipo(adelante) { esEncabezado(it) }
+            2 -> moverPorTipo(adelante) { esBoton(it) }
+            3 -> moverPorTipo(adelante) { esElementoDeLista(it) }
+            4 -> moverPorTipo(adelante) { esCeldaDeTabla(it) }
+            5 -> moverPorTipo(adelante) { it.isEditable }
+            6 -> moverPorTipo(adelante) { it.isCheckable }
+            7 -> moverPorTipo(adelante) { esImagen(it) }
+            else -> moverPorTexto(adelante)
+        }
+    }
+
+    private fun esEncabezado(n: AccessibilityNodeInfo): Boolean {
+        return AccessibilityNodeInfoCompat.wrap(n).isHeading
+    }
+
+    private fun esBoton(n: AccessibilityNodeInfo): Boolean {
+        return n.className?.toString()?.contains("Button") == true
+    }
+
+    private fun esImagen(n: AccessibilityNodeInfo): Boolean {
+        return n.className?.toString()?.contains("Image") == true && !esBoton(n)
+    }
+
+    private fun esElementoDeLista(n: AccessibilityNodeInfo): Boolean {
+        if (n.collectionItemInfo != null) return true
+        return n.parent?.collectionItemInfo != null
+    }
+
+    private fun esCeldaDeTabla(n: AccessibilityNodeInfo): Boolean {
+        var celda: AccessibilityNodeInfo? = n
+        var nivel = 0
+        while (celda != null && celda.collectionItemInfo == null && nivel < 2) {
+            celda = celda.parent
+            nivel++
+        }
+        if (celda == null || celda.collectionItemInfo == null) return false
+        var coleccion: AccessibilityNodeInfo? = celda.parent
+        nivel = 0
+        while (coleccion != null && coleccion.collectionInfo == null && nivel < 3) {
+            coleccion = coleccion.parent
+            nivel++
+        }
+        val info = coleccion?.collectionInfo ?: return false
+        return info.columnCount > 1
+    }
+
+    private fun localizarActual(ventanas: List<AccessibilityWindowInfo>): Ubicacion? {
+        val propio = focoPropio
+        if (propio != null) {
+            val indice = ventanas.indexOfFirst { it.id == propio.windowId }
+            if (indice != -1 && propio.refresh()) return Ubicacion(indice, propio)
+        }
+        for (i in ventanas.indices) {
+            val encontrado = ventanas[i].root?.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)
+            if (encontrado != null) return Ubicacion(i, encontrado)
+        }
+        return null
     }
 
     private fun moverFoco(adelante: Boolean) {
         val ventanas = ventanasEnOrden()
         if (ventanas.isEmpty()) return
-        var posicionVentana = -1
-        var actual: AccessibilityNodeInfo? = null
-        for (i in ventanas.indices) {
-            val encontrado = ventanas[i].root?.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)
-            if (encontrado != null) {
-                posicionVentana = i
-                actual = encontrado
-                break
-            }
-        }
-        if (actual == null) {
-            val propio = focoPropio
-            if (propio != null && propio.refresh()) {
-                val indice = ventanas.indexOfFirst { it.id == propio.windowId }
-                if (indice != -1) {
-                    posicionVentana = indice
-                    actual = propio
-                }
-            }
-        }
+        val ubicacion = localizarActual(ventanas)
         var destino: AccessibilityNodeInfo?
-        if (actual == null) {
+        if (ubicacion == null) {
             val activa = ventanas.firstOrNull { it.isActive } ?: ventanas[0]
             destino = primeroEnVentana(activa, adelante)
         } else {
-            val ventana = ventanas[posicionVentana]
+            val ventana = ventanas[ubicacion.indice]
+            val actual = ubicacion.nodo
             destino = vecinoEnVentana(ventana, actual, adelante)
             if (destino == null && !esBarra(ventana)) {
                 destino = desplazarYBuscar(ventana, actual, adelante)
             }
-            var k = posicionVentana
+            var k = ubicacion.indice
             while (destino == null) {
                 k += if (adelante) 1 else -1
                 if (k !in ventanas.indices) break
@@ -287,6 +365,98 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
             return
         }
         enfocarYHablar(destino)
+    }
+
+    private fun moverPorTipo(adelante: Boolean, predicado: (AccessibilityNodeInfo) -> Boolean) {
+        val ventanas = ventanasEnOrden()
+        if (ventanas.isEmpty()) return
+        val ubicacion = localizarActual(ventanas)
+        val ventana: AccessibilityWindowInfo
+        var actual: AccessibilityNodeInfo?
+        if (ubicacion == null) {
+            ventana = ventanas.firstOrNull { it.isActive } ?: ventanas[0]
+            actual = primeroEnVentana(ventana, adelante)
+            if (actual != null && predicado(actual)) {
+                enfocarYHablar(actual)
+                return
+            }
+        } else {
+            ventana = ventanas[ubicacion.indice]
+            actual = ubicacion.nodo
+        }
+        var pasos = 0
+        var desplazamientos = 0
+        while (actual != null && pasos < 300) {
+            var siguiente = vecinoEnVentana(ventana, actual, adelante)
+            if (siguiente == null && !esBarra(ventana) && desplazamientos < 3) {
+                desplazamientos++
+                siguiente = desplazarYBuscar(ventana, actual, adelante)
+            }
+            if (siguiente == null) break
+            if (predicado(siguiente)) {
+                enfocarYHablar(siguiente)
+                return
+            }
+            actual = siguiente
+            pasos++
+        }
+        avisoBorde()
+        hablar("No hay más " + modos[modo].lowercase(), true)
+    }
+
+    private fun moverPorTexto(adelante: Boolean) {
+        val ventanas = ventanasEnOrden()
+        if (ventanas.isEmpty()) return
+        val ubicacion = localizarActual(ventanas)
+        if (ubicacion == null) {
+            avisoBorde()
+            hablar("No hay un elemento seleccionado", true)
+            return
+        }
+        val nodo = ubicacion.nodo
+        val texto = textoPlano(nodo)
+        if (texto.isBlank()) {
+            avisoBorde()
+            hablar("Sin texto", true)
+            return
+        }
+        if (lecturaNodo != nodo || lecturaTexto != texto || lecturaModo != modo) {
+            lecturaNodo = nodo
+            lecturaTexto = texto
+            lecturaModo = modo
+            lecturaSegmentos = LecturaTexto.segmentos(modo, texto, nodo)
+            lecturaIndice = if (adelante) -1 else lecturaSegmentos.size
+        }
+        val nuevo = if (adelante) lecturaIndice + 1 else lecturaIndice - 1
+        if (nuevo < 0 || nuevo >= lecturaSegmentos.size) {
+            avisoBorde()
+            hablar(if (adelante) "Fin del texto" else "Inicio del texto", true)
+            return
+        }
+        lecturaIndice = nuevo
+        val rango = lecturaSegmentos[nuevo]
+        val trozo = texto.substring(rango.first, rango.last + 1)
+        val leido = if (modo == LecturaTexto.CARACTERES) {
+            LecturaTexto.describirCaracter(trozo)
+        } else {
+            trozo.trim()
+        }
+        hablar(leido, true)
+        avisoElemento()
+    }
+
+    private fun textoPlano(nodo: AccessibilityNodeInfo): String {
+        val propio = nodo.text?.toString()
+        if (!propio.isNullOrBlank()) return propio
+        val descripcion = nodo.contentDescription?.toString()
+        if (!descripcion.isNullOrBlank()) return descripcion
+        val partes = mutableListOf<String>()
+        for (i in 0 until nodo.childCount) {
+            val hijo = nodo.getChild(i) ?: continue
+            val t = hijo.text?.toString() ?: hijo.contentDescription?.toString()
+            if (!t.isNullOrBlank()) partes.add(t)
+        }
+        return partes.joinToString("\n")
     }
 
     private fun desplazarYBuscar(
@@ -491,6 +661,13 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
     private fun esLegible(nodo: AccessibilityNodeInfo): Boolean {
         return nodo.isClickable || nodo.isCheckable ||
             !nodo.text.isNullOrBlank() || !nodo.contentDescription.isNullOrBlank()
+    }
+
+    private fun esClaseHoja(clase: String?): Boolean {
+        if (clase == null) return false
+        return clase.contains("TextView") || clase.contains("Button") ||
+            clase.contains("ImageView") || clase.contains("EditText") ||
+            clase.contains("CheckBox") || clase.contains("Switch")
     }
 
     private fun textoRapido(evento: AccessibilityEvent): String? {
