@@ -3,6 +3,7 @@ package com.jose.lector
 import android.accessibilityservice.AccessibilityService
 import android.media.AudioAttributes
 import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import java.util.Locale
@@ -27,35 +28,39 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
                     .build()
             )
             tts?.language = Locale("es", "MX")
+            elegirVozRapida()
             tts?.setSpeechRate(1.3f)
             listo = true
             hablar("Faro activado")
         }
     }
 
+    private fun elegirVozRapida() {
+        val voces = tts?.voices ?: return
+        val mejor = voces
+            .filter { it.locale.language == "es" && !it.isNetworkConnectionRequired }
+            .sortedWith(compareBy<Voice>({ it.locale.country != "MX" }, { it.latency }))
+            .firstOrNull()
+        if (mejor != null) tts?.setVoice(mejor)
+    }
+
     override fun onAccessibilityEvent(evento: AccessibilityEvent?) {
         if (evento == null || !listo) return
 
         when (evento.eventType) {
-            AccessibilityEvent.TYPE_VIEW_HOVER_ENTER -> {
-                val nodo = evento.source
-                val texto = textoDelNodo(nodo, 0) ?: textoDelEvento(evento)
-                if (!texto.isNullOrBlank() && texto != ultimoTexto) {
-                    ultimoTexto = texto
-                    hablar(texto)
-                    nodo?.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
-                }
-            }
+            AccessibilityEvent.TYPE_VIEW_HOVER_ENTER,
             AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED,
             AccessibilityEvent.TYPE_VIEW_FOCUSED -> {
-                val texto = textoDelNodo(evento.source, 0) ?: textoDelEvento(evento)
-                if (!texto.isNullOrBlank() && texto != ultimoTexto) {
-                    ultimoTexto = texto
-                    hablar(texto)
+                val texto = textoRapido(evento) ?: textoDelNodo(evento.source, 0)
+                if (texto.isNullOrBlank() || texto == ultimoTexto) return
+                ultimoTexto = texto
+                hablar(texto)
+                if (evento.eventType == AccessibilityEvent.TYPE_VIEW_HOVER_ENTER) {
+                    evento.source?.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
                 }
             }
             AccessibilityEvent.TYPE_VIEW_CLICKED -> {
-                val texto = textoDelNodo(evento.source, 0) ?: textoDelEvento(evento)
+                val texto = textoRapido(evento) ?: textoDelNodo(evento.source, 0)
                 if (!texto.isNullOrBlank()) hablar(texto)
             }
             AccessibilityEvent.TYPE_TOUCH_INTERACTION_END -> {
@@ -68,6 +73,19 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
                 if (!texto.isNullOrBlank()) hablar(texto)
             }
         }
+    }
+
+    private fun textoRapido(evento: AccessibilityEvent): String? {
+        val base = textoDelEvento(evento) ?: return null
+        val clase = evento.className?.toString() ?: ""
+        val partes = mutableListOf(base)
+        if (clase.contains("CheckBox") || clase.contains("Switch") || clase.contains("ToggleButton")) {
+            partes.add(if (evento.isChecked) "activado" else "desactivado")
+        }
+        if (clase.contains("Button")) {
+            partes.add("botón")
+        }
+        return partes.joinToString(", ")
     }
 
     private fun textoDelNodo(nodo: AccessibilityNodeInfo?, profundidad: Int): String? {
