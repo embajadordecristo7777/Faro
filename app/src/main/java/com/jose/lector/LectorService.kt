@@ -1,12 +1,18 @@
 package com.jose.lector
 
 import android.accessibilityservice.AccessibilityService
+import android.graphics.Rect
 import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import java.util.Locale
 import java.util.concurrent.Executors
 
@@ -16,10 +22,21 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
     private var listo = false
     @Volatile private var ultimoTexto = ""
     @Volatile private var ignorarFocoHasta = 0L
+    @Volatile private var ultimoNodo: AccessibilityNodeInfo? = null
+    private var ultimoHablado = ""
+    private var tiempoHablado = 0L
+    private var vibrador: Vibrator? = null
+    private var tono: ToneGenerator? = null
     private val trabajo = Executors.newSingleThreadExecutor()
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        vibrador = getSystemService(Vibrator::class.java)
+        tono = try {
+            ToneGenerator(AudioManager.STREAM_MUSIC, 40)
+        } catch (e: RuntimeException) {
+            null
+        }
         tts = TextToSpeech(this, this)
     }
 
@@ -67,18 +84,25 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
                 if (texto.isNullOrBlank() || texto == ultimoTexto) return
                 ultimoTexto = texto
                 hablar(texto)
-                if (evento.eventType == AccessibilityEvent.TYPE_VIEW_HOVER_ENTER && nodo != null) {
-                    trabajo.execute {
-                        nodo.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
-                    }
+                avisoElemento()
+                if (evento.eventType == AccessibilityEvent.TYPE_VIEW_HOVER_ENTER) {
+                    ultimoNodo = nodo
                 }
             }
             AccessibilityEvent.TYPE_VIEW_CLICKED -> {
                 val texto = textoRapido(evento) ?: textoDelNodo(evento.source, 0)
-                if (!texto.isNullOrBlank()) hablar(texto)
+                if (!texto.isNullOrBlank()) hablar(texto, true)
             }
             AccessibilityEvent.TYPE_TOUCH_INTERACTION_END -> {
                 ultimoTexto = ""
+                val nodo = ultimoNodo
+                ultimoNodo = null
+                if (nodo != null) {
+                    trabajo.execute {
+                        ignorarFocoHasta = SystemClock.uptimeMillis() + 300
+                        nodo.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
+                    }
+                }
             }
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                 val titulo = evento.text.map { it.toString() }.firstOrNull { it.isNotBlank() }
@@ -95,6 +119,7 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
 
     override fun onGesture(gestureId: Int): Boolean {
         if (!listo) return false
+        ultimoNodo = null
         return when (gestureId) {
             GESTURE_SWIPE_RIGHT -> {
                 trabajo.execute { moverFoco(true) }
@@ -104,30 +129,198 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
                 trabajo.execute { moverFoco(false) }
                 true
             }
-            GESTURE_SWIPE_DOWN_AND_LEFT -> performGlobalAction(GLOBAL_ACTION_BACK)
-            GESTURE_SWIPE_UP_AND_LEFT -> performGlobalAction(GLOBAL_ACTION_HOME)
-            GESTURE_SWIPE_LEFT_AND_UP -> performGlobalAction(GLOBAL_ACTION_RECENTS)
-            GESTURE_SWIPE_RIGHT_AND_DOWN -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+            GESTURE_SWIPE_UP -> {
+                trabajo.execute { irAlExtremo(true) }
+                true
+            }
+            GESTURE_SWIPE_DOWN -> {
+                trabajo.execute { irAlExtremo(false) }
+                true
+            }
+            GESTURE_SWIPE_RIGHT_AND_LEFT -> {
+                trabajo.execute { desplazar(true) }
+                true
+            }
+            GESTURE_SWIPE_LEFT_AND_RIGHT -> {
+                trabajo.execute { desplazar(false) }
+                true
+            }
+            GESTURE_SWIPE_DOWN_AND_LEFT -> accionGlobal(GLOBAL_ACTION_BACK)
+            GESTURE_SWIPE_UP_AND_LEFT -> accionGlobal(GLOBAL_ACTION_HOME)
+            GESTURE_SWIPE_LEFT_AND_UP -> accionGlobal(GLOBAL_ACTION_RECENTS)
+            GESTURE_SWIPE_RIGHT_AND_DOWN -> accionGlobal(GLOBAL_ACTION_NOTIFICATIONS)
+            GESTURE_SWIPE_DOWN_AND_RIGHT -> accionGlobal(GLOBAL_ACTION_QUICK_SETTINGS)
             else -> false
         }
     }
 
+    private fun accionGlobal(codigo: Int): Boolean {
+        vibrar(25)
+        return performGlobalAction(codigo)
+    }
+
     private fun moverFoco(adelante: Boolean) {
-        val raiz = rootInActiveWindow ?: return
-        val actual = raiz.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)
-        val destino = if (actual != null) {
-            vecino(actual, adelante)
-        } else {
-            primeroLegible(raiz, adelante)
+        val ventanas = ventanasEnOrden()
+        if (ventanas.isEmpty()) return
+        var posicionVentana = -1
+        var actual: AccessibilityNodeInfo? = null
+        for (i in ventanas.indices) {
+            val encontrado = ventanas[i].root?.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)
+            if (encontrado != null) {
+                posicionVentana = i
+                actual = encontrado
+                break
+            }
         }
-        if (destino == null) return
+        var destino: AccessibilityNodeInfo?
+        if (actual == null) {
+            val activa = ventanas.firstOrNull { it.isActive } ?: ventanas[0]
+            destino = primeroEnVentana(activa, adelante)
+        } else {
+            destino = vecinoEnVentana(ventanas[posicionVentana], actual, adelante)
+            var k = posicionVentana
+            while (destino == null) {
+                k += if (adelante) 1 else -1
+                if (k !in ventanas.indices) break
+                destino = primeroEnVentana(ventanas[k], adelante)
+            }
+        }
+        if (destino == null) {
+            avisoBorde()
+            return
+        }
+        enfocarYHablar(destino)
+    }
+
+    private fun irAlExtremo(primero: Boolean) {
+        val ventanas = ventanasEnOrden()
+        if (ventanas.isEmpty()) return
+        val activa = ventanas.firstOrNull { it.isActive } ?: ventanas[0]
+        val destino = primeroEnVentana(activa, primero)
+        if (destino == null) {
+            avisoBorde()
+            return
+        }
+        enfocarYHablar(destino)
+    }
+
+    private fun desplazar(adelante: Boolean) {
+        val ventanas = ventanasEnOrden()
+        if (ventanas.isEmpty()) return
+        var foco: AccessibilityNodeInfo? = null
+        for (v in ventanas) {
+            foco = v.root?.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)
+            if (foco != null) break
+        }
+        var buscado = foco
+        while (buscado != null && !buscado.isScrollable) {
+            buscado = buscado.parent
+        }
+        if (buscado == null) {
+            val activa = ventanas.firstOrNull { it.isActive } ?: ventanas[0]
+            val raiz = activa.root
+            if (raiz != null) buscado = buscarDesplazable(raiz)
+        }
+        if (buscado == null) {
+            avisoBorde()
+            return
+        }
+        val accion = if (adelante) {
+            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+        } else {
+            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        }
+        if (buscado.performAction(accion)) vibrar(25) else avisoBorde()
+    }
+
+    private fun buscarDesplazable(nodo: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (nodo.isScrollable) return nodo
+        for (i in 0 until nodo.childCount) {
+            val hijo = nodo.getChild(i) ?: continue
+            val hallado = buscarDesplazable(hijo)
+            if (hallado != null) return hallado
+        }
+        return null
+    }
+
+    private fun enfocarYHablar(destino: AccessibilityNodeInfo) {
         ignorarFocoHasta = SystemClock.uptimeMillis() + 300
         val texto = textoDelNodo(destino, 0)
         if (!texto.isNullOrBlank()) {
             ultimoTexto = texto
-            hablar(texto)
+            hablar(texto, true)
         }
+        avisoElemento()
         destino.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
+    }
+
+    private fun ventanasEnOrden(): List<AccessibilityWindowInfo> {
+        val caja = Rect()
+        return windows
+            .filter { it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }
+            .sortedWith(
+                compareBy<AccessibilityWindowInfo>(
+                    { it.getBoundsInScreen(caja); caja.top },
+                    { it.getBoundsInScreen(caja); caja.bottom }
+                )
+            )
+    }
+
+    private fun esBarra(ventana: AccessibilityWindowInfo): Boolean {
+        val caja = Rect()
+        ventana.getBoundsInScreen(caja)
+        return caja.height() < caja.width() / 4
+    }
+
+    private fun listaDeBarra(raiz: AccessibilityNodeInfo): List<AccessibilityNodeInfo> {
+        val lista = mutableListOf<AccessibilityNodeInfo>()
+        recolectar(raiz, lista)
+        val caja = Rect()
+        return lista.sortedBy {
+            it.getBoundsInScreen(caja)
+            caja.left
+        }
+    }
+
+    private fun recolectar(nodo: AccessibilityNodeInfo?, lista: MutableList<AccessibilityNodeInfo>) {
+        if (nodo == null || !nodo.isVisibleToUser) return
+        if (esLegible(nodo)) {
+            lista.add(nodo)
+            if (nodo.isClickable) return
+        }
+        for (i in 0 until nodo.childCount) {
+            recolectar(nodo.getChild(i), lista)
+        }
+    }
+
+    private fun primeroEnVentana(ventana: AccessibilityWindowInfo, adelante: Boolean): AccessibilityNodeInfo? {
+        val raiz = ventana.root ?: return null
+        if (esBarra(ventana)) {
+            val lista = listaDeBarra(raiz)
+            return if (adelante) lista.firstOrNull() else lista.lastOrNull()
+        }
+        return primeroLegible(raiz, adelante)
+    }
+
+    private fun vecinoEnVentana(
+        ventana: AccessibilityWindowInfo,
+        actual: AccessibilityNodeInfo,
+        adelante: Boolean
+    ): AccessibilityNodeInfo? {
+        val raiz = ventana.root ?: return null
+        if (esBarra(ventana)) {
+            val lista = listaDeBarra(raiz)
+            val posicion = lista.indexOfFirst { it == actual }
+            val nueva = if (posicion == -1) {
+                if (adelante) 0 else lista.size - 1
+            } else if (adelante) {
+                posicion + 1
+            } else {
+                posicion - 1
+            }
+            return lista.getOrNull(nueva)
+        }
+        return vecino(actual, adelante)
     }
 
     private fun vecino(inicio: AccessibilityNodeInfo, adelante: Boolean): AccessibilityNodeInfo? {
@@ -216,8 +409,28 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
         return evento.contentDescription?.toString()
     }
 
-    private fun hablar(texto: String) {
+    private fun hablar(texto: String, forzar: Boolean = false) {
+        val ahora = SystemClock.uptimeMillis()
+        if (!forzar && texto == ultimoHablado && ahora - tiempoHablado < 1200) return
+        ultimoHablado = texto
+        tiempoHablado = ahora
         tts?.speak(texto, TextToSpeech.QUEUE_FLUSH, null, "lector")
+    }
+
+    private fun vibrar(milisegundos: Long) {
+        vibrador?.vibrate(
+            VibrationEffect.createOneShot(milisegundos, VibrationEffect.DEFAULT_AMPLITUDE)
+        )
+    }
+
+    private fun avisoElemento() {
+        vibrar(12)
+        tono?.startTone(ToneGenerator.TONE_PROP_BEEP, 25)
+    }
+
+    private fun avisoBorde() {
+        vibrar(60)
+        tono?.startTone(ToneGenerator.TONE_PROP_NACK, 80)
     }
 
     override fun onInterrupt() {
@@ -227,6 +440,7 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
     override fun onDestroy() {
         tts?.stop()
         tts?.shutdown()
+        tono?.release()
         trabajo.shutdown()
         super.onDestroy()
     }
