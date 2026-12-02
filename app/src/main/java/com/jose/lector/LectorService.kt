@@ -1,10 +1,12 @@
 package com.jose.lector
 
 import android.accessibilityservice.AccessibilityService
+import android.content.SharedPreferences
 import android.graphics.Rect
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.os.BatteryManager
 import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -13,6 +15,8 @@ import android.speech.tts.Voice
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 
@@ -20,40 +24,85 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
 
     private var tts: TextToSpeech? = null
     private var listo = false
+    private var anunciarCambio = false
     @Volatile private var ultimoTexto = ""
     @Volatile private var ignorarFocoHasta = 0L
     @Volatile private var ultimoNodo: AccessibilityNodeInfo? = null
+    @Volatile private var focoPropio: AccessibilityNodeInfo? = null
     private var ultimoHablado = ""
     private var tiempoHablado = 0L
     private var vibrador: Vibrator? = null
     private var tono: ToneGenerator? = null
     private val trabajo = Executors.newSingleThreadExecutor()
 
+    private var ajustes: SharedPreferences? = null
+    private var motorActual: String? = null
+    private var velocidad = 1.3f
+    private var sonidosActivos = true
+    private var vibracionActiva = true
+
+    private val escucha = SharedPreferences.OnSharedPreferenceChangeListener { _, clave ->
+        cargarAjustes()
+        if (clave == "motor") {
+            iniciarVoz(true)
+        } else if (clave == "velocidad") {
+            tts?.setSpeechRate(velocidad)
+            hablar("Velocidad cambiada", true)
+        }
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
+        val preferencias = getSharedPreferences("faro", MODE_PRIVATE)
+        ajustes = preferencias
+        cargarAjustes()
+        preferencias.registerOnSharedPreferenceChangeListener(escucha)
         vibrador = getSystemService(Vibrator::class.java)
         tono = try {
             ToneGenerator(AudioManager.STREAM_MUSIC, 40)
         } catch (e: RuntimeException) {
             null
         }
-        tts = TextToSpeech(this, this)
+        iniciarVoz(false)
+    }
+
+    private fun cargarAjustes() {
+        val p = ajustes ?: return
+        motorActual = p.getString("motor", null)
+        velocidad = p.getFloat("velocidad", 1.3f)
+        sonidosActivos = p.getBoolean("sonidos", true)
+        vibracionActiva = p.getBoolean("vibracion", true)
+    }
+
+    private fun iniciarVoz(anunciar: Boolean) {
+        anunciarCambio = anunciar
+        listo = false
+        tts?.stop()
+        tts?.shutdown()
+        tts = TextToSpeech(this, this, motorActual)
     }
 
     override fun onInit(estado: Int) {
-        if (estado == TextToSpeech.SUCCESS) {
-            tts?.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build()
-            )
-            tts?.language = Locale("es", "MX")
-            elegirVozRapida()
-            tts?.setSpeechRate(1.3f)
-            listo = true
-            hablar("Faro activado")
+        if (estado != TextToSpeech.SUCCESS) {
+            if (motorActual != null) {
+                ajustes?.edit()?.remove("motor")?.apply()
+            }
+            return
         }
+        tts?.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+        )
+        val resultado = tts?.setLanguage(Locale("es", "MX"))
+        if (resultado == TextToSpeech.LANG_MISSING_DATA || resultado == TextToSpeech.LANG_NOT_SUPPORTED) {
+            tts?.setLanguage(Locale("es"))
+        }
+        elegirVozRapida()
+        tts?.setSpeechRate(velocidad)
+        listo = true
+        hablar(if (anunciarCambio) "Voz cambiada" else "Faro activado", true)
     }
 
     private fun elegirVozRapida(): Boolean {
@@ -98,6 +147,7 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
                 val nodo = ultimoNodo
                 ultimoNodo = null
                 if (nodo != null) {
+                    focoPropio = nodo
                     trabajo.execute {
                         ignorarFocoHasta = SystemClock.uptimeMillis() + 300
                         nodo.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
@@ -150,6 +200,24 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
             GESTURE_SWIPE_LEFT_AND_UP -> accionGlobal(GLOBAL_ACTION_RECENTS)
             GESTURE_SWIPE_RIGHT_AND_DOWN -> accionGlobal(GLOBAL_ACTION_NOTIFICATIONS)
             GESTURE_SWIPE_DOWN_AND_RIGHT -> accionGlobal(GLOBAL_ACTION_QUICK_SETTINGS)
+            GESTURE_SWIPE_UP_AND_RIGHT -> accionGlobal(GLOBAL_ACTION_POWER_DIALOG)
+            GESTURE_SWIPE_UP_AND_DOWN -> {
+                tts?.stop()
+                vibrar(25)
+                true
+            }
+            GESTURE_SWIPE_DOWN_AND_UP -> {
+                if (ultimoHablado.isNotBlank()) hablar(ultimoHablado, true)
+                true
+            }
+            GESTURE_SWIPE_LEFT_AND_DOWN -> {
+                decirHora()
+                true
+            }
+            GESTURE_SWIPE_RIGHT_AND_UP -> {
+                decirBateria()
+                true
+            }
             else -> false
         }
     }
@@ -157,6 +225,21 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
     private fun accionGlobal(codigo: Int): Boolean {
         vibrar(25)
         return performGlobalAction(codigo)
+    }
+
+    private fun decirHora() {
+        val formato = SimpleDateFormat("h:mm a", Locale("es", "MX"))
+        hablar("Hora, " + formato.format(Date()), true)
+    }
+
+    private fun decirBateria() {
+        val administrador = getSystemService(BatteryManager::class.java)
+        val nivel = administrador?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+        if (nivel >= 0) {
+            hablar("Batería al $nivel por ciento", true)
+        } else {
+            hablar("Batería no disponible", true)
+        }
     }
 
     private fun moverFoco(adelante: Boolean) {
@@ -172,12 +255,26 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
                 break
             }
         }
+        if (actual == null) {
+            val propio = focoPropio
+            if (propio != null && propio.refresh()) {
+                val indice = ventanas.indexOfFirst { it.id == propio.windowId }
+                if (indice != -1) {
+                    posicionVentana = indice
+                    actual = propio
+                }
+            }
+        }
         var destino: AccessibilityNodeInfo?
         if (actual == null) {
             val activa = ventanas.firstOrNull { it.isActive } ?: ventanas[0]
             destino = primeroEnVentana(activa, adelante)
         } else {
-            destino = vecinoEnVentana(ventanas[posicionVentana], actual, adelante)
+            val ventana = ventanas[posicionVentana]
+            destino = vecinoEnVentana(ventana, actual, adelante)
+            if (destino == null && !esBarra(ventana)) {
+                destino = desplazarYBuscar(ventana, actual, adelante)
+            }
             var k = posicionVentana
             while (destino == null) {
                 k += if (adelante) 1 else -1
@@ -190,6 +287,33 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
             return
         }
         enfocarYHablar(destino)
+    }
+
+    private fun desplazarYBuscar(
+        ventana: AccessibilityWindowInfo,
+        actual: AccessibilityNodeInfo,
+        adelante: Boolean
+    ): AccessibilityNodeInfo? {
+        var contenedor: AccessibilityNodeInfo? = actual.parent
+        while (contenedor != null && !contenedor.isScrollable) {
+            contenedor = contenedor.parent
+        }
+        if (contenedor == null) return null
+        val accion = if (adelante) {
+            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+        } else {
+            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        }
+        if (!contenedor.performAction(accion)) return null
+        SystemClock.sleep(350)
+        val raiz = ventana.root ?: return null
+        val nuevoFoco = raiz.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)
+        if (nuevoFoco != null) {
+            val siguiente = vecino(nuevoFoco, adelante)
+            if (siguiente != null && siguiente != actual) return siguiente
+        }
+        contenedor.refresh()
+        return primeroLegible(contenedor, adelante)
     }
 
     private fun irAlExtremo(primero: Boolean) {
@@ -245,6 +369,7 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
 
     private fun enfocarYHablar(destino: AccessibilityNodeInfo) {
         ignorarFocoHasta = SystemClock.uptimeMillis() + 300
+        focoPropio = destino
         val texto = textoDelNodo(destino, 0)
         if (!texto.isNullOrBlank()) {
             ultimoTexto = texto
@@ -418,19 +543,25 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
     }
 
     private fun vibrar(milisegundos: Long) {
+        if (!vibracionActiva) return
         vibrador?.vibrate(
             VibrationEffect.createOneShot(milisegundos, VibrationEffect.DEFAULT_AMPLITUDE)
         )
     }
 
+    private fun sonar(tipo: Int, milisegundos: Int) {
+        if (!sonidosActivos) return
+        tono?.startTone(tipo, milisegundos)
+    }
+
     private fun avisoElemento() {
         vibrar(12)
-        tono?.startTone(ToneGenerator.TONE_PROP_BEEP, 25)
+        sonar(ToneGenerator.TONE_PROP_BEEP, 25)
     }
 
     private fun avisoBorde() {
         vibrar(60)
-        tono?.startTone(ToneGenerator.TONE_PROP_NACK, 80)
+        sonar(ToneGenerator.TONE_PROP_NACK, 80)
     }
 
     override fun onInterrupt() {
@@ -438,6 +569,7 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        ajustes?.unregisterOnSharedPreferenceChangeListener(escucha)
         tts?.stop()
         tts?.shutdown()
         tono?.release()
