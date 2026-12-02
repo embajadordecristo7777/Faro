@@ -1,6 +1,7 @@
 package com.jose.lector
 
 import android.accessibilityservice.AccessibilityService
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -10,6 +11,8 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
 
     private var tts: TextToSpeech? = null
     private var listo = false
+    private var ultimoTexto = ""
+    private var ultimoTiempo = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -29,17 +32,15 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
         if (evento == null || !listo) return
 
         when (evento.eventType) {
-            AccessibilityEvent.TYPE_VIEW_FOCUSED,
+            AccessibilityEvent.TYPE_VIEW_HOVER_ENTER,
             AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED,
+            AccessibilityEvent.TYPE_VIEW_FOCUSED,
             AccessibilityEvent.TYPE_VIEW_CLICKED -> {
-                val texto = textoDelNodo(evento.source) ?: textoDelEvento(evento)
-                if (!texto.isNullOrBlank()) hablar(texto)
+                val texto = textoDelNodo(evento.source, 0) ?: textoDelEvento(evento)
+                if (!texto.isNullOrBlank()) hablarSinRepetir(texto)
             }
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
-            AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED -> {
-                val texto = textoDelEvento(evento)
-                if (!texto.isNullOrBlank()) hablar(texto)
-            }
+            AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED,
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
                 val texto = textoDelEvento(evento)
                 if (!texto.isNullOrBlank()) hablar(texto)
@@ -47,12 +48,18 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun textoDelNodo(nodo: AccessibilityNodeInfo?): String? {
+    private fun textoDelNodo(nodo: AccessibilityNodeInfo?, profundidad: Int): String? {
         if (nodo == null) return null
         val partes = mutableListOf<String>()
         nodo.text?.let { partes.add(it.toString()) }
         if (partes.isEmpty()) {
             nodo.contentDescription?.let { partes.add(it.toString()) }
+        }
+        if (partes.isEmpty() && nodo.isClickable && profundidad < 2) {
+            for (i in 0 until nodo.childCount) {
+                val hijo = textoDelNodo(nodo.getChild(i), profundidad + 1)
+                if (!hijo.isNullOrBlank()) partes.add(hijo)
+            }
         }
         if (nodo.isCheckable) {
             partes.add(if (nodo.isChecked) "activado" else "desactivado")
@@ -67,6 +74,14 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
         val partes = evento.text.map { it.toString() }.filter { it.isNotBlank() }
         if (partes.isNotEmpty()) return partes.joinToString(", ")
         return evento.contentDescription?.toString()
+    }
+
+    private fun hablarSinRepetir(texto: String) {
+        val ahora = SystemClock.uptimeMillis()
+        if (texto == ultimoTexto && ahora - ultimoTiempo < 400) return
+        ultimoTexto = texto
+        ultimoTiempo = ahora
+        hablar(texto)
     }
 
     private fun hablar(texto: String) {
