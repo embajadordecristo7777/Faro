@@ -65,25 +65,6 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
     )
     @Volatile private var modo = 0
 
-    private val gestosPorDefecto = mapOf(
-        GESTURE_SWIPE_RIGHT to "siguiente",
-        GESTURE_SWIPE_LEFT to "anterior",
-        GESTURE_SWIPE_UP to "modo_siguiente",
-        GESTURE_SWIPE_DOWN to "modo_anterior",
-        GESTURE_SWIPE_RIGHT_AND_LEFT to "desplazar_adelante",
-        GESTURE_SWIPE_LEFT_AND_RIGHT to "desplazar_atras",
-        GESTURE_SWIPE_DOWN_AND_LEFT to "atras",
-        GESTURE_SWIPE_UP_AND_LEFT to "inicio",
-        GESTURE_SWIPE_LEFT_AND_UP to "recientes",
-        GESTURE_SWIPE_RIGHT_AND_DOWN to "notificaciones",
-        GESTURE_SWIPE_DOWN_AND_RIGHT to "ajustes_rapidos",
-        GESTURE_SWIPE_UP_AND_RIGHT to "primero",
-        GESTURE_SWIPE_LEFT_AND_DOWN to "ultimo",
-        GESTURE_SWIPE_RIGHT_AND_UP to "info",
-        GESTURE_SWIPE_UP_AND_DOWN to "detener",
-        GESTURE_SWIPE_DOWN_AND_UP to "repetir"
-    )
-
     private var lecturaNodo: AccessibilityNodeInfo? = null
     private var lecturaTexto = ""
     private var lecturaModo = -1
@@ -95,9 +76,13 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
     private var anunciarCambio = false
     @Volatile private var ultimoTexto = ""
     @Volatile private var ignorarFocoHasta = 0L
+    @Volatile private var textoFocoIgnorado = ""
+    @Volatile private var ignorarTextoHasta = 0L
+    @Volatile private var ultimaLecturaMs = 0L
     @Volatile private var ultimoNodo: AccessibilityNodeInfo? = null
     @Volatile private var focoPropio: AccessibilityNodeInfo? = null
     private var ultimoHablado = ""
+    private var ultimoHabladoNorm = ""
     private var tiempoHablado = 0L
     private var vibrador: Vibrator? = null
     private var tono: ToneGenerator? = null
@@ -177,7 +162,7 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
         val voces = tts?.voices ?: return false
         val mejor = voces
             .filter { it.locale.language == "es" && !it.isNetworkConnectionRequired }
-            .sortedWith(compareBy<Voice>({ it.locale.country != "MX" }, { it.latency }))
+            .sortedWith(compareBy<Voice>({ it.latency }, { it.locale.country != "MX" }))
             .firstOrNull() ?: return false
         tts?.setVoice(mejor)
         return true
@@ -190,9 +175,9 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
             AccessibilityEvent.TYPE_VIEW_HOVER_ENTER,
             AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED,
             AccessibilityEvent.TYPE_VIEW_FOCUSED -> {
-                if (evento.eventType == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED &&
-                    SystemClock.uptimeMillis() < ignorarFocoHasta
-                ) return
+                val ahora = SystemClock.uptimeMillis()
+                val esFoco = evento.eventType == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED
+                if (esFoco && ahora < ignorarFocoHasta) return
                 val rapido = textoRapido(evento)
                 if (rapido != null && rapido == ultimoTexto) return
                 var nodo: AccessibilityNodeInfo? = null
@@ -202,6 +187,7 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
                 }
                 val texto = rapido ?: textoDelNodo(nodo, 0)
                 if (texto.isNullOrBlank() || texto == ultimoTexto) return
+                if (esFoco && ahora < ignorarTextoHasta && normalizar(texto) == textoFocoIgnorado) return
                 ultimoTexto = texto
                 hablar(texto)
                 avisoElemento()
@@ -214,24 +200,30 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
                 if (!texto.isNullOrBlank()) hablar(texto, true)
             }
             AccessibilityEvent.TYPE_TOUCH_INTERACTION_END -> {
-                ultimoTexto = ""
                 val nodo = ultimoNodo
                 ultimoNodo = null
                 if (nodo != null) {
                     focoPropio = nodo
+                    textoFocoIgnorado = normalizar(ultimoTexto)
+                    ignorarTextoHasta = SystemClock.uptimeMillis() + 2000
                     trabajo.execute {
-                        ignorarFocoHasta = SystemClock.uptimeMillis() + 300
+                        ignorarFocoHasta = SystemClock.uptimeMillis() + 800
                         nodo.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
                     }
                 }
+                ultimoTexto = ""
             }
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                 val titulo = evento.text.map { it.toString() }.firstOrNull { it.isNotBlank() }
                     ?: evento.contentDescription?.toString()
                 if (!titulo.isNullOrBlank()) hablar(titulo)
             }
-            AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED,
+            AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED -> {
+                val texto = textoDelEvento(evento)
+                if (!texto.isNullOrBlank()) hablar(texto)
+            }
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
+                if (SystemClock.uptimeMillis() - ultimaLecturaMs < 1500) return
                 val texto = textoDelEvento(evento)
                 if (!texto.isNullOrBlank()) hablar(texto)
             }
@@ -242,7 +234,7 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
         if (!listo) return false
         ultimoNodo = null
         val clave = ajustes?.getString("gesto_$gestureId", null)
-            ?: gestosPorDefecto[gestureId]
+            ?: Gestos.gestos.firstOrNull { it.first == gestureId }?.third
             ?: return false
         return ejecutar(clave)
     }
@@ -315,13 +307,15 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
         val nodo = ubicacion.nodo
         val texto = textoPlano(nodo)
         val clase = nodo.className?.toString()?.substringAfterLast('.') ?: "desconocida"
-        val saltos = texto.count { it == '\n' }
-        val lineas = segmentosDe(LecturaTexto.LINEAS, texto, nodo).size
-        val frases = segmentosDe(LecturaTexto.FRASES, texto, nodo).size
-        val parrafos = segmentosDe(LecturaTexto.PARRAFOS, texto, nodo).size
+        val listaLineas = segmentosDe(LecturaTexto.LINEAS, texto, nodo)
+        val listaFrases = segmentosDe(LecturaTexto.FRASES, texto, nodo)
+        val listaParrafos = segmentosDe(LecturaTexto.PARRAFOS, texto, nodo)
+        val primeraFrase = listaFrases.firstOrNull()?.let { it.last - it.first + 1 } ?: 0
+        val primerParrafo = listaParrafos.firstOrNull()?.let { it.last - it.first + 1 } ?: 0
         hablar(
-            "Clase $clase. ${texto.length} caracteres, $saltos saltos de línea. " +
-                "Líneas $lineas, frases $frases, párrafos $parrafos.",
+            "Clase $clase. ${texto.length} caracteres. " +
+                "Líneas ${listaLineas.size}, frases ${listaFrases.size}, párrafos ${listaParrafos.size}. " +
+                "Primera frase $primeraFrase caracteres, primer párrafo $primerParrafo caracteres.",
             true
         )
     }
@@ -519,10 +513,11 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
         } else {
             trozo.trim()
         }
+        ultimaLecturaMs = SystemClock.uptimeMillis()
         hablar(leido, true)
         avisoElemento()
         if (saltos > 0) {
-            ignorarFocoHasta = SystemClock.uptimeMillis() + 300
+            ignorarFocoHasta = SystemClock.uptimeMillis() + 800
             nodo.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
         }
     }
@@ -615,11 +610,14 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
     }
 
     private fun enfocarYHablar(destino: AccessibilityNodeInfo) {
-        ignorarFocoHasta = SystemClock.uptimeMillis() + 300
+        val ahora = SystemClock.uptimeMillis()
+        ignorarFocoHasta = ahora + 800
         focoPropio = destino
         val texto = textoDelNodo(destino, 0)
         if (!texto.isNullOrBlank()) {
             ultimoTexto = texto
+            textoFocoIgnorado = normalizar(texto)
+            ignorarTextoHasta = ahora + 2000
             hablar(texto, true)
         }
         avisoElemento()
@@ -679,20 +677,18 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
         actual: AccessibilityNodeInfo,
         adelante: Boolean
     ): AccessibilityNodeInfo? {
+        if (!esBarra(ventana)) return vecino(actual, adelante)
         val raiz = ventana.root ?: return null
-        if (esBarra(ventana)) {
-            val lista = listaDeBarra(raiz)
-            val posicion = lista.indexOfFirst { it == actual }
-            val nueva = if (posicion == -1) {
-                if (adelante) 0 else lista.size - 1
-            } else if (adelante) {
-                posicion + 1
-            } else {
-                posicion - 1
-            }
-            return lista.getOrNull(nueva)
+        val lista = listaDeBarra(raiz)
+        val posicion = lista.indexOfFirst { it == actual }
+        val nueva = if (posicion == -1) {
+            if (adelante) 0 else lista.size - 1
+        } else if (adelante) {
+            posicion + 1
+        } else {
+            posicion - 1
         }
-        return vecino(actual, adelante)
+        return lista.getOrNull(nueva)
     }
 
     private fun vecino(inicio: AccessibilityNodeInfo, adelante: Boolean): AccessibilityNodeInfo? {
@@ -747,6 +743,10 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
             clase.contains("CheckBox") || clase.contains("Switch")
     }
 
+    private fun normalizar(texto: String): String {
+        return texto.removeSuffix(", botón").trim().lowercase()
+    }
+
     private fun textoRapido(evento: AccessibilityEvent): String? {
         val base = textoDelEvento(evento) ?: return null
         val clase = evento.className?.toString() ?: ""
@@ -790,8 +790,10 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
 
     private fun hablar(texto: String, forzar: Boolean = false) {
         val ahora = SystemClock.uptimeMillis()
-        if (!forzar && texto == ultimoHablado && ahora - tiempoHablado < 1200) return
+        val limpio = normalizar(texto)
+        if (!forzar && limpio == ultimoHabladoNorm && ahora - tiempoHablado < 1500) return
         ultimoHablado = texto
+        ultimoHabladoNorm = limpio
         tiempoHablado = ahora
         val corte = puntoDeCorte(texto)
         if (corte == -1) {
