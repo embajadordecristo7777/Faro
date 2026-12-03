@@ -1,24 +1,24 @@
-package com.jose.lector
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
-import android.accessibilityservice.AccessibilityService
-import android.content.Intent
-import android.content.SharedPreferences
-import android.graphics.Rect
-import android.graphics.RectF
-import android.media.AudioAttributes
-import android.media.AudioManager
-import android.media.ToneGenerator
-import android.os.BatteryManager
-import android.os.Bundle
-import android.os.SystemClock
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.speech.tts.TextToSpeech
-import android.speech.tts.Voice
-import android.view.accessibility.AccessibilityEvent
-import android.view.accessibility.AccessibilityNodeInfo
-import android.view.accessibility.AccessibilityWindowInfo
-import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+private const val MODO_CARACTERES = 8
+private const val MODO_PALABRAS = 9
+private const val MODO_LINEAS = 10
+private const val MODO_PARRAFOS = 11
+private const val MODO_FRASES = 12
+
+object Frases {
+    private const val CIERRES = "\"'”’)]»"
+
+    fun partir(texto: String, finales: String = ".!?…:;,"): List<IntRange> {
+        val lista = mutableListOf<IntRange>()
+        val n = texto.length
+        var inicio = 0
+        var i = 0
+        while (i < n) {
+            val c = texto[i]
+            var corte = -1
+            if (c == '\n') {
+                corte = i
