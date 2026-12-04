@@ -4,7 +4,6 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.content.SharedPreferences
 import android.graphics.Rect
-import android.graphics.RectF
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -14,11 +13,30 @@ import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import com.jose.lector.Arbol.buscarDesplazable
+import com.jose.lector.Arbol.contenedorDesplazable
+import com.jose.lector.Arbol.elementoDe
+import com.jose.lector.Arbol.esBarra
+import com.jose.lector.Arbol.esCeldaDeTabla
+import com.jose.lector.Arbol.esClaseHoja
+import com.jose.lector.Arbol.esLegible
+import com.jose.lector.Arbol.lineasAproximadas
+import com.jose.lector.Arbol.lineasVisuales
+import com.jose.lector.Arbol.listaDeBarra
+import com.jose.lector.Arbol.normalizar
+import com.jose.lector.Arbol.primeroLegible
+import com.jose.lector.Arbol.puntoDeCorte
+import com.jose.lector.Arbol.textoDelEvento
+import com.jose.lector.Arbol.textoDelNodo
+import com.jose.lector.Arbol.textoPlano
+import com.jose.lector.Arbol.textoRapido
+import com.jose.lector.Arbol.vecino
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -32,37 +50,6 @@ private const val MODO_PALABRAS = 9
 private const val MODO_LINEAS = 10
 private const val MODO_PARRAFOS = 11
 private const val MODO_FRASES = 12
-
-object Frases {
-    private const val CIERRES = "\"'”’)]»"
-
-    fun partir(texto: String, finales: String = ".!?…:;,"): List<IntRange> {
-        val lista = mutableListOf<IntRange>()
-        val n = texto.length
-        var inicio = 0
-        var i = 0
-        while (i < n) {
-            val c = texto[i]
-            var corte = -1
-            if (c == '\n') {
-                corte = i
-            } else if (finales.indexOf(c) != -1) {
-                var j = i + 1
-                while (j < n && finales.indexOf(texto[j]) != -1) j++
-                while (j < n && CIERRES.indexOf(texto[j]) != -1) j++
-                if (j >= n || texto[j].isWhitespace()) corte = j
-                i = j - 1
-            }
-            if (corte != -1) {
-                if (texto.substring(inicio, corte).isNotBlank()) lista.add(inicio until corte)
-                inicio = corte
-            }
-            i++
-        }
-        if (inicio < n && texto.substring(inicio).isNotBlank()) lista.add(inicio until n)
-        return lista
-    }
-}
 
 class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
 
@@ -104,6 +91,12 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
     private val trabajo = Executors.newSingleThreadExecutor()
     private val voz = Executors.newSingleThreadExecutor()
     private val pendiente = AtomicReference<String?>(null)
+
+    @Volatile private var inicioMs = 0L
+    @Volatile private var ordenMs = 0L
+    @Volatile private var medidaFaro = -1L
+    @Volatile private var medidaMotor = -1L
+    @Volatile private var sinMedir = false
 
     private var ajustes: SharedPreferences? = null
     private var motorActual: String? = null
@@ -165,6 +158,21 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build()
         )
+        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {
+                if (utteranceId != "lector") return
+                if (sinMedir) {
+                    sinMedir = false
+                } else if (ordenMs > 0) {
+                    medidaMotor = SystemClock.uptimeMillis() - ordenMs
+                }
+            }
+
+            override fun onDone(utteranceId: String?) {}
+
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) {}
+        })
         val resultado = tts?.setLanguage(Locale("es", "MX"))
         if (resultado == TextToSpeech.LANG_MISSING_DATA || resultado == TextToSpeech.LANG_NOT_SUPPORTED) {
             tts?.setLanguage(Locale("es"))
@@ -196,20 +204,30 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
                 val esFoco = evento.eventType == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED
                 if (esFoco && ahora < ignorarFocoHasta) return
                 val rapido = textoRapido(evento)
-                if (rapido != null && rapido == ultimoTexto) return
-                var nodo: AccessibilityNodeInfo? = null
-                if (rapido == null || !esClaseHoja(evento.className?.toString())) {
-                    nodo = evento.source
-                    if (nodo != null && !esLegible(nodo)) return
+                val hoja = esClaseHoja(evento.className?.toString())
+                var texto: String? = null
+                var elemento: AccessibilityNodeInfo? = null
+                if (hoja && rapido != null) {
+                    texto = rapido
+                } else {
+                    val fuente = evento.source
+                    if (fuente != null) {
+                        val candidato = elementoDe(fuente)
+                        if (!esLegible(candidato)) return
+                        elemento = candidato
+                        texto = textoDelNodo(candidato, 0) ?: rapido
+                    } else {
+                        texto = rapido
+                    }
                 }
-                val texto = rapido ?: textoDelNodo(nodo, 0)
                 if (texto.isNullOrBlank() || texto == ultimoTexto) return
                 if (esFoco && ahora < ignorarTextoHasta && normalizar(texto) == textoFocoIgnorado) return
                 ultimoTexto = texto
+                inicioMs = evento.eventTime
                 hablar(texto)
                 avisoElemento()
                 if (evento.eventType == AccessibilityEvent.TYPE_VIEW_HOVER_ENTER) {
-                    ultimoNodo = nodo ?: evento.source
+                    ultimoNodo = elemento ?: evento.source
                 }
             }
             AccessibilityEvent.TYPE_VIEW_CLICKED -> {
@@ -263,6 +281,7 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
 
     override fun onGesture(gestureId: Int): Boolean {
         if (!listo) return false
+        inicioMs = SystemClock.uptimeMillis()
         ultimoNodo = null
         val clave = ajustes?.getString("gesto_$gestureId", null)
             ?: Gestos.gestos.firstOrNull { it.first == gestureId }?.third
@@ -294,6 +313,7 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
             }
             "repetir" -> if (ultimoHablado.isNotBlank()) hablar(ultimoHablado, true)
             "info" -> trabajo.execute { describirElemento() }
+            "latencia" -> decirLatencia()
             "menu" -> abrirMenu()
             "ninguna" -> {}
             else -> return false
@@ -330,6 +350,22 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
         hablar(frase, true)
     }
 
+    private fun decirLatencia() {
+        val faro = medidaFaro
+        val motor = medidaMotor
+        if (faro < 0 || motor < 0) {
+            hablar("Todavía no hay medida. Explora o desliza y vuelve a intentar", true)
+            return
+        }
+        sinMedir = true
+        inicioMs = 0
+        hablar(
+            "Faro tardó $faro milisegundos en pedir la voz. " +
+                "El motor tardó $motor milisegundos en empezar a sonar.",
+            true
+        )
+    }
+
     private fun describirElemento() {
         val ubicacion = localizarActual(ventanasEnOrden())
         if (ubicacion == null) {
@@ -350,62 +386,6 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
                 "Frases ${Frases.partir(texto).size}.",
             true
         )
-    }
-
-    private fun lineasVisuales(nodo: AccessibilityNodeInfo, texto: String): List<IntRange>? {
-        if (texto.isEmpty() || texto.length > 20000) return null
-        val argumentos = Bundle()
-        argumentos.putInt(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_START_INDEX, 0)
-        argumentos.putInt(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_LENGTH, texto.length)
-        val disponible = nodo.refreshWithExtraData(
-            AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY,
-            argumentos
-        )
-        if (!disponible) return null
-        val ubicaciones = nodo.extras.getParcelableArray(
-            AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY
-        ) ?: return null
-        if (ubicaciones.size < texto.length) return null
-        val lineas = mutableListOf<IntRange>()
-        var inicio = 0
-        var referencia = Float.NaN
-        for (i in 0 until texto.length) {
-            val caja = ubicaciones[i] as? RectF ?: continue
-            if (referencia.isNaN()) {
-                referencia = caja.top
-                continue
-            }
-            if (caja.top > referencia + caja.height() / 2) {
-                if (texto.substring(inicio, i).isNotBlank()) lineas.add(inicio until i)
-                inicio = i
-                referencia = caja.top
-            }
-        }
-        if (texto.substring(inicio).isNotBlank()) lineas.add(inicio until texto.length)
-        return if (lineas.isEmpty()) null else lineas
-    }
-
-    private fun lineasAproximadas(texto: String, maximo: Int): List<IntRange> {
-        val lista = mutableListOf<IntRange>()
-        val n = texto.length
-        var inicio = 0
-        while (inicio < n) {
-            if (texto[inicio] == '\n' || texto[inicio] == ' ') {
-                inicio++
-                continue
-            }
-            var fin = minOf(inicio + maximo, n)
-            val salto = texto.indexOf('\n', inicio)
-            if (salto != -1 && salto < fin) {
-                fin = salto
-            } else if (fin < n && texto[fin] != ' ' && texto[fin] != '\n') {
-                val espacio = texto.lastIndexOf(' ', fin)
-                if (espacio > inicio) fin = espacio
-            }
-            if (texto.substring(inicio, fin).isNotBlank()) lista.add(inicio until fin)
-            inicio = fin
-        }
-        return lista
     }
 
     private fun leerLineaPorMovimiento(nodo: AccessibilityNodeInfo, adelante: Boolean): Boolean {
@@ -449,24 +429,6 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
             }
             else -> moverPorTexto(adelante)
         }
-    }
-
-    private fun esCeldaDeTabla(n: AccessibilityNodeInfo): Boolean {
-        var celda: AccessibilityNodeInfo? = n
-        var nivel = 0
-        while (celda != null && celda.collectionItemInfo == null && nivel < 2) {
-            celda = celda.parent
-            nivel++
-        }
-        if (celda == null || celda.collectionItemInfo == null) return false
-        var coleccion: AccessibilityNodeInfo? = celda.parent
-        nivel = 0
-        while (coleccion != null && coleccion.collectionInfo == null && nivel < 3) {
-            coleccion = coleccion.parent
-            nivel++
-        }
-        val info = coleccion?.collectionInfo ?: return false
-        return info.columnCount > 1
     }
 
     private fun localizarActual(ventanas: List<AccessibilityWindowInfo>): Ubicacion? {
@@ -568,7 +530,7 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
                 val admite =
                     (nodo.movementGranularities and AccessibilityNodeInfo.MOVEMENT_GRANULARITY_LINE) != 0
                 if (visuales == null && admite) lecturaMovimiento = true
-                visuales ?: lineasAproximadas(texto, 50)
+                visuales ?: lineasAproximadas(texto, LARGO_LINEA)
             }
             modo == MODO_CARACTERES -> LecturaTexto.segmentos(LecturaTexto.CARACTERES, texto, nodo)
             modo == MODO_PALABRAS -> LecturaTexto.segmentos(LecturaTexto.PALABRAS, texto, nodo)
@@ -642,28 +604,6 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun textoPlano(nodo: AccessibilityNodeInfo): String {
-        val propio = nodo.text?.toString()
-        if (!propio.isNullOrBlank()) return propio
-        val descripcion = nodo.contentDescription?.toString()
-        if (!descripcion.isNullOrBlank()) return descripcion
-        val partes = mutableListOf<String>()
-        for (i in 0 until nodo.childCount) {
-            val hijo = nodo.getChild(i) ?: continue
-            val t = hijo.text?.toString() ?: hijo.contentDescription?.toString()
-            if (!t.isNullOrBlank()) partes.add(t)
-        }
-        return partes.joinToString("\n")
-    }
-
-    private fun contenedorDesplazable(inicio: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
-        var n = inicio
-        while (n != null && !n.isScrollable) {
-            n = n.parent
-        }
-        return n
-    }
-
     private fun desplazarYBuscar(
         ventana: AccessibilityWindowInfo,
         actual: AccessibilityNodeInfo,
@@ -720,16 +660,6 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
         if (buscado.performAction(accion)) vibrar(25) else avisoBorde()
     }
 
-    private fun buscarDesplazable(nodo: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        if (nodo.isScrollable) return nodo
-        for (i in 0 until nodo.childCount) {
-            val hijo = nodo.getChild(i) ?: continue
-            val hallado = buscarDesplazable(hijo)
-            if (hallado != null) return hallado
-        }
-        return null
-    }
-
     private fun enfocarYHablar(destino: AccessibilityNodeInfo) {
         val ahora = SystemClock.uptimeMillis()
         ignorarFocoHasta = ahora + 800
@@ -755,33 +685,6 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
                     { it.getBoundsInScreen(caja); caja.bottom }
                 )
             )
-    }
-
-    private fun esBarra(ventana: AccessibilityWindowInfo): Boolean {
-        val caja = Rect()
-        ventana.getBoundsInScreen(caja)
-        return caja.height() < caja.width() / 4
-    }
-
-    private fun listaDeBarra(raiz: AccessibilityNodeInfo): List<AccessibilityNodeInfo> {
-        val lista = mutableListOf<AccessibilityNodeInfo>()
-        recolectar(raiz, lista)
-        val caja = Rect()
-        return lista.sortedBy {
-            it.getBoundsInScreen(caja)
-            caja.left
-        }
-    }
-
-    private fun recolectar(nodo: AccessibilityNodeInfo?, lista: MutableList<AccessibilityNodeInfo>) {
-        if (nodo == null || !nodo.isVisibleToUser) return
-        if (esLegible(nodo)) {
-            lista.add(nodo)
-            if (nodo.isClickable) return
-        }
-        for (i in 0 until nodo.childCount) {
-            recolectar(nodo.getChild(i), lista)
-        }
     }
 
     private fun primeroEnVentana(ventana: AccessibilityWindowInfo, adelante: Boolean): AccessibilityNodeInfo? {
@@ -812,103 +715,6 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
         return lista.getOrNull(nueva)
     }
 
-    private fun vecino(inicio: AccessibilityNodeInfo, adelante: Boolean): AccessibilityNodeInfo? {
-        var actual = inicio
-        while (true) {
-            val padre = actual.parent ?: return null
-            val total = padre.childCount
-            var posicion = -1
-            for (i in 0 until total) {
-                if (padre.getChild(i) == actual) {
-                    posicion = i
-                    break
-                }
-            }
-            if (posicion != -1) {
-                var j = if (adelante) posicion + 1 else posicion - 1
-                while (j in 0 until total) {
-                    val hermano = padre.getChild(j)
-                    if (hermano != null) {
-                        val hallado = primeroLegible(hermano, adelante)
-                        if (hallado != null) return hallado
-                    }
-                    j += if (adelante) 1 else -1
-                }
-            }
-            actual = padre
-        }
-    }
-
-    private fun primeroLegible(nodo: AccessibilityNodeInfo, adelante: Boolean): AccessibilityNodeInfo? {
-        if (!nodo.isVisibleToUser) return null
-        if (esLegible(nodo)) return nodo
-        val total = nodo.childCount
-        val indices = if (adelante) 0 until total else (total - 1) downTo 0
-        for (i in indices) {
-            val hijo = nodo.getChild(i) ?: continue
-            val hallado = primeroLegible(hijo, adelante)
-            if (hallado != null) return hallado
-        }
-        return null
-    }
-
-    private fun esLegible(nodo: AccessibilityNodeInfo): Boolean {
-        return nodo.isClickable || nodo.isCheckable ||
-            !nodo.text.isNullOrBlank() || !nodo.contentDescription.isNullOrBlank()
-    }
-
-    private fun esClaseHoja(clase: String?): Boolean {
-        if (clase == null) return false
-        return clase.contains("TextView") || clase.contains("Button") ||
-            clase.contains("EditText") || clase.contains("CheckBox") ||
-            clase.contains("Switch")
-    }
-
-    private fun normalizar(texto: String): String {
-        return texto.removeSuffix(", botón").trim().lowercase()
-    }
-
-    private fun textoRapido(evento: AccessibilityEvent): String? {
-        val base = textoDelEvento(evento) ?: return null
-        val clase = evento.className?.toString() ?: ""
-        val partes = mutableListOf(base)
-        if (clase.contains("CheckBox") || clase.contains("Switch") || clase.contains("ToggleButton")) {
-            partes.add(if (evento.isChecked) "activado" else "desactivado")
-        }
-        if (clase.contains("Button")) {
-            partes.add("botón")
-        }
-        return partes.joinToString(", ")
-    }
-
-    private fun textoDelNodo(nodo: AccessibilityNodeInfo?, profundidad: Int): String? {
-        if (nodo == null) return null
-        val partes = mutableListOf<String>()
-        nodo.text?.let { partes.add(it.toString()) }
-        if (partes.isEmpty()) {
-            nodo.contentDescription?.let { partes.add(it.toString()) }
-        }
-        if (partes.isEmpty() && nodo.isClickable && profundidad < 2) {
-            for (i in 0 until nodo.childCount) {
-                val hijo = textoDelNodo(nodo.getChild(i), profundidad + 1)
-                if (!hijo.isNullOrBlank()) partes.add(hijo)
-            }
-        }
-        if (nodo.isCheckable) {
-            partes.add(if (nodo.isChecked) "activado" else "desactivado")
-        }
-        if (nodo.isClickable && partes.isNotEmpty()) {
-            partes.add("botón")
-        }
-        return partes.joinToString(", ").ifBlank { null }
-    }
-
-    private fun textoDelEvento(evento: AccessibilityEvent): String? {
-        val partes = evento.text.map { it.toString() }.filter { it.isNotBlank() }.distinct()
-        if (partes.isNotEmpty()) return partes.joinToString(", ")
-        return evento.contentDescription?.toString()
-    }
-
     private fun hablar(texto: String, forzar: Boolean = false) {
         val ahora = SystemClock.uptimeMillis()
         val limpio = normalizar(texto)
@@ -923,6 +729,11 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
     private fun decirPendiente() {
         val texto = pendiente.getAndSet(null) ?: return
         val motor = tts ?: return
+        ordenMs = SystemClock.uptimeMillis()
+        if (!sinMedir && inicioMs > 0) {
+            medidaFaro = ordenMs - inicioMs
+        }
+        inicioMs = 0
         val corte = puntoDeCorte(texto)
         if (corte == -1) {
             motor.speak(texto, TextToSpeech.QUEUE_FLUSH, null, "lector")
@@ -930,15 +741,6 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
             motor.speak(texto.substring(0, corte), TextToSpeech.QUEUE_FLUSH, null, "lector")
             motor.speak(texto.substring(corte).trim(), TextToSpeech.QUEUE_ADD, null, "lector2")
         }
-    }
-
-    private fun puntoDeCorte(texto: String): Int {
-        if (texto.length < 140) return -1
-        for (i in 40 until minOf(texto.length, 120)) {
-            val c = texto[i]
-            if (c == '.' || c == ',' || c == ';' || c == ':' || c == '\n') return i + 1
-        }
-        return -1
     }
 
     private fun vibrar(milisegundos: Long) {
