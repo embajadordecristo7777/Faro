@@ -76,7 +76,22 @@ object Arbol {
         return partes.joinToString(", ")
     }
 
-    private fun recogerTextos(nodo: AccessibilityNodeInfo, nivel: Int, lista: MutableList<String>) {
+    private fun esEtiquetaDeFoto(descripcion: String): Boolean {
+        val limpia = descripcion.trim().lowercase()
+        return limpia == "foto" ||
+            limpia.startsWith("foto de perfil") ||
+            limpia.startsWith("foto del contacto") ||
+            limpia.startsWith("foto de contacto") ||
+            limpia.startsWith("foto del grupo") ||
+            limpia.startsWith("foto de grupo")
+    }
+
+    private fun recogerTextos(
+        nodo: AccessibilityNodeInfo,
+        nivel: Int,
+        lista: MutableList<String>,
+        conImagenes: Boolean
+    ) {
         if (nivel > 4) return
         for (i in 0 until nodo.childCount) {
             if (lista.size >= 8) return
@@ -84,11 +99,17 @@ object Arbol {
             if (!hijo.isVisibleToUser) continue
             val texto = hijo.text?.toString()
             val descripcion = hijo.contentDescription?.toString()
-            val valor = if (!texto.isNullOrBlank()) texto else descripcion
-            if (!valor.isNullOrBlank()) {
+            val esImagen = hijo.className?.toString()?.contains("ImageView") == true
+            val valor: String? = when {
+                !texto.isNullOrBlank() -> texto
+                esImagen && !conImagenes -> null
+                !descripcion.isNullOrBlank() && (conImagenes || !esEtiquetaDeFoto(descripcion)) -> descripcion
+                else -> null
+            }
+            if (valor != null) {
                 if (lista.isEmpty() || lista.last() != valor) lista.add(valor)
-            } else {
-                recogerTextos(hijo, nivel + 1, lista)
+            } else if (!esImagen) {
+                recogerTextos(hijo, nivel + 1, lista, conImagenes)
             }
         }
     }
@@ -108,7 +129,8 @@ object Arbol {
         }
         var agregado = false
         if (partes.isEmpty() && nodo.isClickable) {
-            recogerTextos(nodo, 0, partes)
+            recogerTextos(nodo, 0, partes, false)
+            if (partes.isEmpty()) recogerTextos(nodo, 0, partes, true)
             agregado = partes.size > 1
         }
         if (nodo.isCheckable) {
