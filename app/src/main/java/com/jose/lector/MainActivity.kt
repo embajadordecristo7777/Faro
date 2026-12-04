@@ -83,25 +83,21 @@ class MainActivity : Activity() {
         seleccion: Int,
         alElegir: (Int) -> Unit
     ) {
-        val rotulo = TextView(this).apply {
-            text = etiqueta
-            setPadding(0, 48, 0, 0)
-        }
         val lista = Spinner(this)
-        lista.id = View.generateViewId()
-        rotulo.labelFor = lista.id
         val adaptador = ArrayAdapter(this, android.R.layout.simple_spinner_item, opciones)
         adaptador.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         lista.adapter = adaptador
         lista.setSelection(seleccion)
+        lista.setPadding(0, 40, 0, 40)
+        lista.contentDescription = etiqueta + ", " + opciones[seleccion]
         lista.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(padre: AdapterView<*>?, vista: View?, posicion: Int, id: Long) {
+                lista.contentDescription = etiqueta + ", " + opciones[posicion]
                 alElegir(posicion)
             }
 
             override fun onNothingSelected(padre: AdapterView<*>?) {}
         }
-        capa.addView(rotulo)
         capa.addView(lista)
     }
 
