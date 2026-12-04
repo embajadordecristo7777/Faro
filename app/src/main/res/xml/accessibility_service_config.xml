@@ -6,4 +6,5 @@
     android:canRetrieveWindowContent="true"
     android:canRequestTouchExplorationMode="true"
     android:notificationTimeout="0"
+    android:settingsActivity="com.jose.lector.MainActivity"
     android:description="@string/descripcion_servicio" />
