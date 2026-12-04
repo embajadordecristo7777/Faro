@@ -54,7 +54,7 @@ object Arbol {
     }
 
     fun normalizar(texto: String): String {
-        return texto.removeSuffix(", botón").trim().lowercase()
+        return texto.removeSuffix(", botón").removeSuffix(", desplegable").trim().lowercase()
     }
 
     fun textoDelEvento(evento: AccessibilityEvent): String? {
@@ -95,10 +95,13 @@ object Arbol {
 
     fun textoDelNodo(nodo: AccessibilityNodeInfo?, profundidad: Int): String? {
         if (nodo == null) return null
+        val clase = nodo.className?.toString() ?: ""
         val partes = mutableListOf<String>()
+        var tieneTexto = false
         val propio = nodo.text?.toString()
-        if (!propio.isNullOrBlank()) {
+        if (propio != null && propio.isNotBlank()) {
             partes.add(propio)
+            tieneTexto = true
         } else {
             val descripcion = nodo.contentDescription?.toString()
             if (!descripcion.isNullOrBlank()) partes.add(descripcion)
@@ -111,8 +114,12 @@ object Arbol {
         if (nodo.isCheckable) {
             partes.add(if (nodo.isChecked) "activado" else "desactivado")
         }
-        if (nodo.isClickable && partes.isNotEmpty() && !agregado) {
-            partes.add("botón")
+        if (partes.isNotEmpty()) {
+            if (clase.contains("Spinner")) {
+                partes.add("desplegable")
+            } else if (nodo.isClickable && !agregado && (clase.contains("Button") || !tieneTexto)) {
+                partes.add("botón")
+            }
         }
         return partes.joinToString(", ").ifBlank { null }
     }
@@ -134,8 +141,9 @@ object Arbol {
     fun elementoDe(nodo: AccessibilityNodeInfo): AccessibilityNodeInfo {
         var actual: AccessibilityNodeInfo = nodo
         var nivel = 0
-        while (nivel < 4) {
+        while (nivel < 6) {
             if (actual.isClickable) return actual
+            if (!actual.contentDescription.isNullOrBlank() && actual.childCount > 0) return actual
             actual = actual.parent ?: return nodo
             nivel++
         }
