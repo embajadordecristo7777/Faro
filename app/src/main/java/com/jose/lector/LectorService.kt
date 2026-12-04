@@ -568,7 +568,7 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
                 val admite =
                     (nodo.movementGranularities and AccessibilityNodeInfo.MOVEMENT_GRANULARITY_LINE) != 0
                 if (visuales == null && admite) lecturaMovimiento = true
-                visuales ?: lineasAproximadas(texto, 46)
+                visuales ?: lineasAproximadas(texto, 50)
             }
             modo == MODO_CARACTERES -> LecturaTexto.segmentos(LecturaTexto.CARACTERES, texto, nodo)
             modo == MODO_PALABRAS -> LecturaTexto.segmentos(LecturaTexto.PALABRAS, texto, nodo)
