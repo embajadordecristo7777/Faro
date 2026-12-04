@@ -23,6 +23,7 @@ object Gestos {
         "detener" to "Detener la voz",
         "repetir" to "Repetir lo último",
         "info" to "Información del elemento",
+        "latencia" to "Medir latencia",
         "menu" to "Abrir el menú de Faro",
         "ninguna" to "Ninguna, no hace nada"
     )
