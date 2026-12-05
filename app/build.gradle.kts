@@ -7,12 +7,28 @@ android {
     namespace = "com.jose.lector"
     compileSdk = 34
 
+    signingConfigs {
+        create("faro") {
+            storeFile = file("faro.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+            storeType = "jks"
+        }
+    }
+
     defaultConfig {
         applicationId = "com.jose.lector"
         minSdk = 26
         targetSdk = 34
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "1.0"
+    }
+
+    buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("faro")
+        }
     }
 
     compileOptions {
