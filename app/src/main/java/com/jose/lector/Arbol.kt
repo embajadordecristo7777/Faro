@@ -86,6 +86,36 @@ object Arbol {
             limpia.startsWith("foto de grupo")
     }
 
+    fun esFoto(nodo: AccessibilityNodeInfo): Boolean {
+        val clase = nodo.className?.toString() ?: return false
+        if (!clase.contains("ImageView")) return false
+        val descripcion = nodo.contentDescription?.toString() ?: return false
+        return esEtiquetaDeFoto(descripcion)
+    }
+
+    private fun fotoDentro(nodo: AccessibilityNodeInfo, nivel: Int = 0): AccessibilityNodeInfo? {
+        if (nivel > 2) return null
+        for (i in 0 until nodo.childCount) {
+            val hijo = nodo.getChild(i) ?: continue
+            if (!hijo.isVisibleToUser) continue
+            if (esFoto(hijo)) return hijo
+            val dentro = fotoDentro(hijo, nivel + 1)
+            if (dentro != null) return dentro
+        }
+        return null
+    }
+
+    private fun ancestroClicable(nodo: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        var actual = nodo.parent
+        var nivel = 0
+        while (actual != null && nivel < 4) {
+            if (actual.isClickable) return actual
+            actual = actual.parent
+            nivel++
+        }
+        return null
+    }
+
     private fun recogerTextos(
         nodo: AccessibilityNodeInfo,
         nivel: Int,
@@ -116,6 +146,7 @@ object Arbol {
 
     fun textoDelNodo(nodo: AccessibilityNodeInfo?, profundidad: Int): String? {
         if (nodo == null) return null
+        if (esFoto(nodo)) return nodo.contentDescription?.toString()?.trim()
         val clase = nodo.className?.toString() ?: ""
         val partes = mutableListOf<String>()
         var tieneTexto = false
@@ -209,6 +240,20 @@ object Arbol {
     }
 
     fun vecino(inicio: AccessibilityNodeInfo, adelante: Boolean): AccessibilityNodeInfo? {
+        if (esFoto(inicio)) {
+            val fila = ancestroClicable(inicio)
+            if (fila != null) {
+                return if (adelante) fila else vecinoNormal(fila, false)
+            }
+        }
+        if (!adelante && inicio.isClickable && inicio.childCount > 0) {
+            val foto = fotoDentro(inicio)
+            if (foto != null) return foto
+        }
+        return vecinoNormal(inicio, adelante)
+    }
+
+    private fun vecinoNormal(inicio: AccessibilityNodeInfo, adelante: Boolean): AccessibilityNodeInfo? {
         var actual = inicio
         while (true) {
             val padre = actual.parent ?: return null
@@ -237,7 +282,13 @@ object Arbol {
 
     fun primeroLegible(nodo: AccessibilityNodeInfo, adelante: Boolean): AccessibilityNodeInfo? {
         if (!nodo.isVisibleToUser) return null
-        if (esLegible(nodo)) return nodo
+        if (esLegible(nodo)) {
+            if (adelante && nodo.isClickable && nodo.childCount > 0) {
+                val foto = fotoDentro(nodo)
+                if (foto != null) return foto
+            }
+            return nodo
+        }
         val total = nodo.childCount
         val indices = if (adelante) 0 until total else (total - 1) downTo 0
         for (i in indices) {
