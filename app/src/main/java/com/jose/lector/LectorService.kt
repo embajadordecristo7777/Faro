@@ -43,6 +43,7 @@ import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 private const val MODO_CARACTERES = 8
@@ -91,6 +92,8 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
     private val trabajo = Executors.newSingleThreadExecutor()
     private val voz = Executors.newSingleThreadExecutor()
     private val pendiente = AtomicReference<String?>(null)
+    private val flicksPendientes = AtomicInteger(0)
+    @Volatile private var silencioso = false
 
     @Volatile private var inicioMs = 0L
     @Volatile private var ordenMs = 0L
@@ -291,8 +294,8 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
 
     private fun ejecutar(clave: String): Boolean {
         when (clave) {
-            "siguiente" -> trabajo.execute { moverSegunModo(true) }
-            "anterior" -> trabajo.execute { moverSegunModo(false) }
+            "siguiente" -> encolarMovimiento(true)
+            "anterior" -> encolarMovimiento(false)
             "modo_siguiente" -> cambiarModo(1)
             "modo_anterior" -> cambiarModo(-1)
             "primero" -> trabajo.execute { irAlExtremo(true) }
@@ -319,6 +322,19 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
             else -> return false
         }
         return true
+    }
+
+    private fun encolarMovimiento(adelante: Boolean) {
+        flicksPendientes.incrementAndGet()
+        trabajo.execute {
+            val restantes = flicksPendientes.decrementAndGet()
+            silencioso = restantes > 0
+            try {
+                moverSegunModo(adelante)
+            } finally {
+                silencioso = false
+            }
+        }
     }
 
     private fun accionGlobal(codigo: Int): Boolean {
@@ -407,8 +423,10 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
         val linea = travesia?.trim()
         if (linea.isNullOrBlank()) return false
         ultimaLecturaMs = SystemClock.uptimeMillis()
-        hablar(linea, true)
-        avisoElemento()
+        if (!silencioso) {
+            hablar(linea, true)
+            avisoElemento()
+        }
         return true
     }
 
@@ -456,6 +474,10 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
         val ventana = ventanas[ubicacion.indice]
         val actual = ubicacion.nodo
         var destino = vecinoEnVentana(ventana, actual, adelante)
+        if (destino == null && !esBarra(ventana) && !actual.refresh()) {
+            val real = ventana.root?.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)
+            if (real != null) destino = vecinoEnVentana(ventana, real, adelante)
+        }
         if (destino == null && !esBarra(ventana)) {
             destino = desplazarYBuscar(ventana, actual, adelante)
         }
@@ -471,7 +493,7 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
     private fun moverFoco(adelante: Boolean) {
         val destino = buscarVecino(adelante)
         if (destino == null) {
-            avisoBorde()
+            if (!silencioso) avisoBorde()
             return
         }
         enfocarYHablar(destino)
@@ -510,8 +532,10 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
             actual = siguiente
             pasos++
         }
-        avisoBorde()
-        hablar("No hay más " + modos[modo].lowercase(), true)
+        if (!silencioso) {
+            avisoBorde()
+            hablar("No hay más " + modos[modo].lowercase(), true)
+        }
     }
 
     private fun prepararLectura(nodo: AccessibilityNodeInfo, adelante: Boolean) {
@@ -588,6 +612,7 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
         }
         val nuevo = if (adelante) lecturaIndice + 1 else lecturaIndice - 1
         lecturaIndice = nuevo
+        if (silencioso) return
         val rango = lecturaSegmentos[nuevo]
         val trozo = lecturaTexto.substring(rango.first, rango.last + 1)
         val leido = if (modo == MODO_CARACTERES) {
@@ -616,12 +641,17 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
             AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
         }
         if (!contenedor.performAction(accion)) return null
-        SystemClock.sleep(350)
         val raiz = ventana.root ?: return null
-        val nuevoFoco = raiz.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)
-        if (nuevoFoco != null) {
-            val siguiente = vecino(nuevoFoco, adelante)
-            if (siguiente != null && siguiente != actual) return siguiente
+        var intento = 0
+        while (intento < 8) {
+            SystemClock.sleep(60)
+            intento++
+            val base = raiz.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)
+                ?: if (actual.refresh()) actual else null
+            if (base != null) {
+                val siguiente = vecino(base, adelante)
+                if (siguiente != null && siguiente != actual) return siguiente
+            }
         }
         contenedor.refresh()
         return primeroLegible(contenedor, adelante)
@@ -662,8 +692,9 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
 
     private fun enfocarYHablar(destino: AccessibilityNodeInfo) {
         val ahora = SystemClock.uptimeMillis()
-        ignorarFocoHasta = ahora + 800
         fijarFoco(destino)
+        if (silencioso) return
+        ignorarFocoHasta = ahora + 800
         val texto = textoDelNodo(destino, 0)
         if (!texto.isNullOrBlank()) {
             ultimoTexto = texto
