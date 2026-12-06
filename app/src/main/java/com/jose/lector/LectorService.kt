@@ -9,6 +9,8 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.BatteryManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -91,9 +93,27 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
     private var tono: ToneGenerator? = null
     private val trabajo = Executors.newSingleThreadExecutor()
     private val voz = Executors.newSingleThreadExecutor()
+    private val foco = Executors.newSingleThreadExecutor()
     private val pendiente = AtomicReference<String?>(null)
+    private val focoPedido = AtomicReference<AccessibilityNodeInfo?>(null)
     private val flicksPendientes = AtomicInteger(0)
     @Volatile private var silencioso = false
+
+    private val principal = Handler(Looper.getMainLooper())
+    @Volatile private var maxAtascoMs = 0L
+    private val vigilante = object : Runnable {
+        private var previsto = 0L
+
+        override fun run() {
+            val ahora = SystemClock.uptimeMillis()
+            if (previsto > 0) {
+                val atraso = ahora - previsto
+                if (atraso > maxAtascoMs) maxAtascoMs = atraso
+            }
+            previsto = ahora + 30
+            principal.postDelayed(this, 30)
+        }
+    }
 
     @Volatile private var inicioMs = 0L
     @Volatile private var ordenMs = 0L
@@ -129,6 +149,7 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
         } catch (e: RuntimeException) {
             null
         }
+        principal.post(vigilante)
         iniciarVoz(false)
     }
 
@@ -244,10 +265,8 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
                     fijarFoco(nodo)
                     textoFocoIgnorado = normalizar(ultimoTexto)
                     ignorarTextoHasta = SystemClock.uptimeMillis() + 2000
-                    trabajo.execute {
-                        ignorarFocoHasta = SystemClock.uptimeMillis() + Tiempos.IGNORAR_FOCO_MS
-                        nodo.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
-                    }
+                    ignorarFocoHasta = SystemClock.uptimeMillis() + Tiempos.IGNORAR_FOCO_MS
+                    pedirFoco(nodo)
                 }
                 ultimoTexto = ""
             }
@@ -280,6 +299,14 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
     private fun fijarFoco(nodo: AccessibilityNodeInfo) {
         focoPropio = nodo
         focoDesde = SystemClock.uptimeMillis()
+    }
+
+    private fun pedirFoco(nodo: AccessibilityNodeInfo) {
+        focoPedido.set(nodo)
+        foco.execute {
+            val pedido = focoPedido.getAndSet(null) ?: return@execute
+            pedido.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
+        }
     }
 
     override fun onGesture(gestureId: Int): Boolean {
@@ -369,6 +396,8 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
     private fun decirLatencia() {
         val faro = medidaFaro
         val motor = medidaMotor
+        val atasco = maxAtascoMs
+        maxAtascoMs = 0
         if (faro < 0 || motor < 0) {
             hablar("Todavía no hay medida. Explora o desliza y vuelve a intentar", true)
             return
@@ -377,7 +406,8 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
         inicioMs = 0
         hablar(
             "Faro tardó $faro milisegundos en pedir la voz. " +
-                "El motor tardó $motor milisegundos en empezar a sonar.",
+                "El motor tardó $motor milisegundos en empezar a sonar. " +
+                "El hilo principal se atascó hasta $atasco milisegundos.",
             true
         )
     }
@@ -625,7 +655,7 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
         avisoElemento()
         if (saltos > 0) {
             ignorarFocoHasta = SystemClock.uptimeMillis() + Tiempos.IGNORAR_FOCO_MS
-            nodo.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
+            pedirFoco(nodo)
         }
     }
 
@@ -703,7 +733,7 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
             hablar(texto, true)
         }
         avisoElemento()
-        destino.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
+        pedirFoco(destino)
     }
 
     private fun ventanasEnOrden(): List<AccessibilityWindowInfo> {
@@ -802,12 +832,14 @@ class LectorService : AccessibilityService(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        principal.removeCallbacks(vigilante)
         ajustes?.unregisterOnSharedPreferenceChangeListener(escucha)
         tts?.stop()
         tts?.shutdown()
         tono?.release()
         trabajo.shutdown()
         voz.shutdown()
+        foco.shutdown()
         super.onDestroy()
     }
 }
