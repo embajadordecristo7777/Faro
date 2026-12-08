@@ -1,5 +1,6 @@
 package com.jose.lector
 
+import android.accessibilityservice.AccessibilityService
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -25,6 +26,13 @@ class MainActivity : Activity() {
     private var motoresDisponibles: List<TextToSpeech.EngineInfo>? = null
     private var pantalla = "menu"
     private val velocidades = listOf(0.8f, 1.0f, 1.3f, 1.6f, 2.0f, 2.5f, 3.0f)
+
+    private val estiloTalkBack = listOf(
+        AccessibilityService.GESTURE_SWIPE_UP to "texto_anterior",
+        AccessibilityService.GESTURE_SWIPE_DOWN to "texto_siguiente",
+        AccessibilityService.GESTURE_SWIPE_DOWN_AND_UP to "granularidad_siguiente",
+        AccessibilityService.GESTURE_SWIPE_UP_AND_DOWN to "granularidad_anterior"
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -106,7 +114,9 @@ class MainActivity : Activity() {
         val capa = nuevaPantalla("Menú de Faro")
         capa.addView(boton("Voz y velocidad") { mostrarVoz() })
         capa.addView(boton("Sonidos y vibración") { mostrarSonidos() })
+        capa.addView(boton("Estilo de lectura") { mostrarEstilo() })
         capa.addView(boton("Personalizar gestos") { mostrarGestos() })
+        capa.addView(boton("Gestos de varios dedos") { mostrarVariosDedos() })
         capa.addView(boton("Abrir ajustes de accesibilidad") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
@@ -174,11 +184,55 @@ class MainActivity : Activity() {
         capa.addView(boton("Volver al menú") { mostrarMenu() })
     }
 
+    private fun estiloActivo(): Boolean {
+        return estiloTalkBack.all { ajustes.getString("gesto_${it.first}", null) == it.second }
+    }
+
+    private fun mostrarEstilo() {
+        pantalla = "estilo"
+        val capa = nuevaPantalla("Estilo de lectura")
+        capa.addView(TextView(this).apply {
+            text = "Con el estilo TalkBack, deslizar un dedo hacia abajo lee lo siguiente " +
+                "y hacia arriba lo anterior, por caracteres, palabras, líneas, párrafos o frases. " +
+                "Abajo y luego arriba pasa al siguiente nivel de lectura. " +
+                "Arriba y luego abajo, al anterior."
+            setPadding(0, 32, 0, 32)
+        })
+        capa.addView(Switch(this).apply {
+            text = "Estilo TalkBack"
+            isChecked = estiloActivo()
+            setOnCheckedChangeListener { _, activado ->
+                val editor = ajustes.edit()
+                for (par in estiloTalkBack) {
+                    if (activado) {
+                        editor.putString("gesto_${par.first}", par.second)
+                    } else {
+                        editor.remove("gesto_${par.first}")
+                    }
+                }
+                editor.apply()
+            }
+        })
+        capa.addView(boton("Volver al menú") { mostrarMenu() })
+    }
+
     private fun mostrarGestos() {
-        pantalla = "gestos"
-        val capa = nuevaPantalla("Personalizar gestos")
+        mostrarLista("Personalizar gestos", "gestos", Gestos.gestos)
+    }
+
+    private fun mostrarVariosDedos() {
+        mostrarLista("Gestos de varios dedos", "dedos", Gestos.gestosVariosDedos)
+    }
+
+    private fun mostrarLista(
+        titulo: String,
+        clavePantalla: String,
+        lista: List<Triple<Int, String, String>>
+    ) {
+        pantalla = clavePantalla
+        val capa = nuevaPantalla(titulo)
         val nombres = Gestos.acciones.map { it.second }
-        for (gesto in Gestos.gestos) {
+        for (gesto in lista) {
             val id = gesto.first
             val vigente = ajustes.getString("gesto_$id", gesto.third) ?: gesto.third
             val indice = Gestos.acciones.indexOfFirst { it.first == vigente }
@@ -190,13 +244,13 @@ class MainActivity : Activity() {
                 }
             }
         }
-        capa.addView(boton("Restablecer todos los gestos") {
+        capa.addView(boton("Restablecer estos gestos") {
             val editor = ajustes.edit()
-            for (gesto in Gestos.gestos) {
+            for (gesto in lista) {
                 editor.remove("gesto_${gesto.first}")
             }
             editor.apply()
-            mostrarGestos()
+            mostrarLista(titulo, clavePantalla, lista)
         })
         capa.addView(boton("Volver al menú") { mostrarMenu() })
     }
