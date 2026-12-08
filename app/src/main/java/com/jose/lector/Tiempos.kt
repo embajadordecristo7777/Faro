@@ -2,10 +2,10 @@ package com.jose.lector
 
 object Tiempos {
     // Pausa entre revisiones después de desplazar una lista
-    const val ESPERA_DESPLAZAR_MS = 0L
+    const val ESPERA_DESPLAZAR_MS = 15L
 
     // Cuántas revisiones hace antes de rendirse
-    const val INTENTOS_DESPLAZAR = 8
+    const val INTENTOS_DESPLAZAR = 40
 
     // Tiempo que ignora el aviso de foco después de moverlo
     const val IGNORAR_FOCO_MS = 500L
