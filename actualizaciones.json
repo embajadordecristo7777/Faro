@@ -1,11 +1,11 @@
 {
-  "versionNombre": "7.20",
-  "versionCodigo": 102,
-  "apkUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.20/faro-7.20.apk",
-  "apkBytes": 147749959,
-  "apkSha256": "79d56865933cf2cc42edc1f396ec3d4ffded8423ca285467aa0f41a190665852",
-  "parcheUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.20/parche-101-102.faropatch",
-  "parcheBytes": 1137202,
-  "parcheSha256": "9fcd795482664309c3ab7a69c90b980b387168637576da8624f89a00e8057033",
-  "parcheDesde": 101
+  "versionNombre": "7.21",
+  "versionCodigo": 103,
+  "apkUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.21/faro-7.21.apk",
+  "apkBytes": 147815661,
+  "apkSha256": "576b45808570efbdb3f0ba744ca06677fb1f540d0d023851fc24530301836e1d",
+  "parcheUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.21/parche-102-103.faropatch",
+  "parcheBytes": 1110482,
+  "parcheSha256": "10c1b0639edc475e04b89e6ff34c6fd4f6a0863564b63e0eb3769d0e96ede67f",
+  "parcheDesde": 102
 }
