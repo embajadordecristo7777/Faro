@@ -1,11 +1,11 @@
 {
-  "versionNombre": "7.16",
-  "versionCodigo": 98,
-  "apkUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.16/faro-7.16.apk",
-  "apkBytes": 147733575,
-  "apkSha256": "bfe77be4e2f7f58ecebf5add030d2f8411e39c58b7adbbe273d6d3f5f26502e2",
-  "parcheUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.16/parche-97-98.faropatch",
-  "parcheBytes": 1751038,
-  "parcheSha256": "3c6c3673a8bc789eb0dbe2263631ca1545175fc626c4ffd1d01ac993f748b565",
-  "parcheDesde": 97
+  "versionNombre": "7.17",
+  "versionCodigo": 99,
+  "apkUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.17/faro-7.17.apk",
+  "apkBytes": 147737673,
+  "apkSha256": "0b36764c6afb5582629f77ddd1c718fe04d6464ffee5638a7e273e857617e183",
+  "parcheUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.17/parche-98-99.faropatch",
+  "parcheBytes": 1835344,
+  "parcheSha256": "5a848c5c2060e9eecab1d92d5d965b64dc0d355f01a9d1c81471fc75fa5a4fc3",
+  "parcheDesde": 98
 }
