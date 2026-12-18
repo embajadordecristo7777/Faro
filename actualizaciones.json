@@ -1,11 +1,202 @@
 {
-  "versionNombre": "7.32",
-  "versionCodigo": 114,
-  "apkUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.32/faro-7.32.apk",
-  "apkBytes": 147840239,
-  "apkSha256": "798087e520f7ba835ee99841e23db785f2b0bd3328b7b349dae08320db026900",
-  "parcheUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.32/parche-113-114.faropatch",
-  "parcheBytes": 1255040,
-  "parcheSha256": "dc5cf61dfcbf6a97c21b59fce94e385f0aa933be0b8bf408dadb3115fda42af6",
-  "parcheDesde": 113
+  "versionNombre": "7.33",
+  "versionCodigo": 115,
+  "apkUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.33/faro-7.33.apk",
+  "apkBytes": 147844332,
+  "apkSha256": "2e97e4fb9f211e05907b42381c5a53920f3f7db0b36b587dfcd66a283a952913",
+  "parcheUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.33/parche-114-115.faropatch",
+  "parcheBytes": 13894335,
+  "parcheSha256": "781db208f70a8faaa8ac1b8f4de78f73201427dc94b892d6fabac9cf50267de9",
+  "parcheDesde": 114,
+  "parches": [
+    {
+      "desde": 88,
+      "hasta": 89,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.7/parche-88-89.faropatch",
+      "bytes": 13758635,
+      "sha256": "dc7f8f67458f773b4c7aa144120705824dcda373aa51396cf7b6ba3457d22ece"
+    },
+    {
+      "desde": 89,
+      "hasta": 90,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.8/parche-89-90.faropatch",
+      "bytes": 1136677,
+      "sha256": "7253570c780a1e96d7e76945f50a36e1d90d6a40a3a2b083da34d095bbc10833"
+    },
+    {
+      "desde": 90,
+      "hasta": 91,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.9/parche-90-91.faropatch",
+      "bytes": 13758969,
+      "sha256": "b6e4d6f5cc26d30148b5f604d6b0ceac9a30b737684a84f79d7c58ab950ce14e"
+    },
+    {
+      "desde": 91,
+      "hasta": 92,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.10/parche-91-92.faropatch",
+      "bytes": 1003158,
+      "sha256": "c89b1f1e743733f57878445ddc99712d6dba1def61974d68f18f64a9863d6dea"
+    },
+    {
+      "desde": 92,
+      "hasta": 93,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.11/parche-92-93.faropatch",
+      "bytes": 1008502,
+      "sha256": "f8d6b7ff2509db8cf92abfaec655ccd7de7b25c5d16b3c69c636b9bc907886f6"
+    },
+    {
+      "desde": 93,
+      "hasta": 94,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.12/parche-93-94.faropatch",
+      "bytes": 13700285,
+      "sha256": "928af869addbe91d2214d4ec62b35dce2b6cc9396d6e8a46bef8da3014f940aa"
+    },
+    {
+      "desde": 94,
+      "hasta": 95,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.13/parche-94-95.faropatch",
+      "bytes": 1140891,
+      "sha256": "b38a7bc88e39d343632ce15b3200f10eb633328bfbd8936360a4b5ef507b7713"
+    },
+    {
+      "desde": 95,
+      "hasta": 96,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.14/parche-95-96.faropatch",
+      "bytes": 1011869,
+      "sha256": "44916a855b244fc5100188f11d30c2f7d94e69eae12ef6beb00b4d4aa1dbc570"
+    },
+    {
+      "desde": 96,
+      "hasta": 97,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.15/parche-96-97.faropatch",
+      "bytes": 1014405,
+      "sha256": "d2b7349687eae65b3934261d62aa77cfd59d9305c683bb3dee206f1f119d1137"
+    },
+    {
+      "desde": 97,
+      "hasta": 98,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.16/parche-97-98.faropatch",
+      "bytes": 1751038,
+      "sha256": "3c6c3673a8bc789eb0dbe2263631ca1545175fc626c4ffd1d01ac993f748b565"
+    },
+    {
+      "desde": 98,
+      "hasta": 99,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.17/parche-98-99.faropatch",
+      "bytes": 1835344,
+      "sha256": "5a848c5c2060e9eecab1d92d5d965b64dc0d355f01a9d1c81471fc75fa5a4fc3"
+    },
+    {
+      "desde": 99,
+      "hasta": 100,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.18/parche-99-100.faropatch",
+      "bytes": 1031589,
+      "sha256": "0a46c1012fcdd59b82183916990217bf598e35e65182b9b7482ea00b4f0e5e5f"
+    },
+    {
+      "desde": 100,
+      "hasta": 101,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.19/parche-100-101.faropatch",
+      "bytes": 1040078,
+      "sha256": "739448186c529c41fc8ed01f7f1f05ae2706fc126d51d659434486c7ca291e00"
+    },
+    {
+      "desde": 101,
+      "hasta": 102,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.20/parche-101-102.faropatch",
+      "bytes": 1137202,
+      "sha256": "9fcd795482664309c3ab7a69c90b980b387168637576da8624f89a00e8057033"
+    },
+    {
+      "desde": 102,
+      "hasta": 103,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.21/parche-102-103.faropatch",
+      "bytes": 1110482,
+      "sha256": "10c1b0639edc475e04b89e6ff34c6fd4f6a0863564b63e0eb3769d0e96ede67f"
+    },
+    {
+      "desde": 103,
+      "hasta": 104,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.22/parche-103-104.faropatch",
+      "bytes": 1110240,
+      "sha256": "ac22f63650ad9c860fba1919e8a0a3d9939f59c30d27fedb71c5513ff89c4bf3"
+    },
+    {
+      "desde": 104,
+      "hasta": 105,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.23/parche-104-105.faropatch",
+      "bytes": 1177331,
+      "sha256": "ad14773b4f1867a262482954939d00e3594607fc7d5e6bc10974a51ffcf7aaaf"
+    },
+    {
+      "desde": 105,
+      "hasta": 106,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.24/parche-105-106.faropatch",
+      "bytes": 1117547,
+      "sha256": "a2290644ce0e4f1ca60f11a2b818be422e32102c29d12dbe05424d16c9147d4f"
+    },
+    {
+      "desde": 106,
+      "hasta": 107,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.25/parche-106-107.faropatch",
+      "bytes": 1121697,
+      "sha256": "cae907516bedf00119fa98597d6aa381e48d1f8905069732812c53eea32e1796"
+    },
+    {
+      "desde": 107,
+      "hasta": 108,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.26/parche-107-108.faropatch",
+      "bytes": 1284547,
+      "sha256": "fe440c347ab21882f68c5683fe44d9a8688a491855474a2880fd73fdecf523eb"
+    },
+    {
+      "desde": 108,
+      "hasta": 109,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.27/parche-108-109.faropatch",
+      "bytes": 13884737,
+      "sha256": "5f112bb9d8ab370624d6efec3c89bfc4d8bc962ac55f07289adc3a1c950f358d"
+    },
+    {
+      "desde": 109,
+      "hasta": 110,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.28/parche-109-110.faropatch",
+      "bytes": 2784743,
+      "sha256": "507a5223ddce6e6bf4172c4f92c8aa4b085e3643cf8cd1787331872f60c0f0d6"
+    },
+    {
+      "desde": 110,
+      "hasta": 111,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.29/parche-110-111.faropatch",
+      "bytes": 13815856,
+      "sha256": "18b830fe772c6168f9d4bf725cf98ab1a7eb0f2f3b70b685c25014146149d2f2"
+    },
+    {
+      "desde": 111,
+      "hasta": 112,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.30/parche-111-112.faropatch",
+      "bytes": 1254149,
+      "sha256": "0cf9ccce0ae921a4ba0ce24b56c4ff375a3f808cd5b6977b65cf107e15d2349b"
+    },
+    {
+      "desde": 112,
+      "hasta": 113,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.31/parche-112-113.faropatch",
+      "bytes": 1254332,
+      "sha256": "094f9ed529fa3c03e59944d9621ed818137dfe142d5f5c6e1f31703a832c8b68"
+    },
+    {
+      "desde": 113,
+      "hasta": 114,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.32/parche-113-114.faropatch",
+      "bytes": 1255040,
+      "sha256": "dc5cf61dfcbf6a97c21b59fce94e385f0aa933be0b8bf408dadb3115fda42af6"
+    },
+    {
+      "desde": 114,
+      "hasta": 115,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.33/parche-114-115.faropatch",
+      "bytes": 13894335,
+      "sha256": "781db208f70a8faaa8ac1b8f4de78f73201427dc94b892d6fabac9cf50267de9"
+    }
+  ]
 }
