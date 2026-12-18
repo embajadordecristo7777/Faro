@@ -1,13 +1,13 @@
 {
-  "versionNombre": "7.42",
-  "versionCodigo": 124,
-  "apkUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.42/faro-7.42.apk",
-  "apkBytes": 91927022,
-  "apkSha256": "be0350bc64414d7f462b1b7a582453669da537ad4557a6a104e95c5742796fc2",
-  "parcheUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.42/parche-123-124.faropatch",
-  "parcheBytes": 9718554,
-  "parcheSha256": "83e78443ee2348745e940d5127bb79db211d396424da73c02a850d3e878c3343",
-  "parcheDesde": 123,
+  "versionNombre": "7.43",
+  "versionCodigo": 125,
+  "apkUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.43/faro-7.43.apk",
+  "apkBytes": 91959449,
+  "apkSha256": "a292ebe72f2eabbbdbf57c6e97c0682fcd459dac9d86c91d2204f9bef9228c66",
+  "parcheUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.43/parche-124-125.faropatch",
+  "parcheBytes": 9734356,
+  "parcheSha256": "4f2fb03049294378b274c5198f6bacd7f94b88aa06cbaa91a5578fbba295e2e7",
+  "parcheDesde": 124,
   "parches": [
     {
       "desde": 88,
@@ -249,6 +249,13 @@
     },
     {
       "desde": 122,
+      "hasta": 125,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.43/parche-122-125.faropatch",
+      "bytes": 42068605,
+      "sha256": "486954c179ee5031d1d6c0e5aaae70fff45e0f58bdc105ccff64a95e0bc9215f"
+    },
+    {
+      "desde": 122,
       "hasta": 124,
       "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.42/parche-122-124.faropatch",
       "bytes": 42053746,
@@ -267,6 +274,13 @@
       "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.42/parche-123-124.faropatch",
       "bytes": 9718554,
       "sha256": "83e78443ee2348745e940d5127bb79db211d396424da73c02a850d3e878c3343"
+    },
+    {
+      "desde": 124,
+      "hasta": 125,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.43/parche-124-125.faropatch",
+      "bytes": 9734356,
+      "sha256": "4f2fb03049294378b274c5198f6bacd7f94b88aa06cbaa91a5578fbba295e2e7"
     }
   ]
 }
