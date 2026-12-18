@@ -1,13 +1,13 @@
 {
-  "versionNombre": "7.40",
-  "versionCodigo": 122,
-  "apkUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.40/faro-7.40.apk",
-  "apkBytes": 147852527,
-  "apkSha256": "25e9119f223403161a86e4f2cbe82e14c7df77dee1af7abf240f26cb3dc8c7fc",
-  "parcheUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.40/parche-121-122.faropatch",
-  "parcheBytes": 1134400,
-  "parcheSha256": "ecbb76df9a4c5990680ddf06da89aed896182c1649a6aa56f1636535c8537eb9",
-  "parcheDesde": 121,
+  "versionNombre": "7.41",
+  "versionCodigo": 123,
+  "apkUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.41/faro-7.41.apk",
+  "apkBytes": 91958441,
+  "apkSha256": "a4498e860799ac275b664f726bad94580b784ebb95ea573b2504d64882363b79",
+  "parcheUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.41/parche-122-123.faropatch",
+  "parcheBytes": 42063558,
+  "parcheSha256": "88512323992ad32824d20c75cfc9acab56de6a8c1ff8e8b873c0b5dafe8d9388",
+  "parcheDesde": 122,
   "parches": [
     {
       "desde": 88,
@@ -246,6 +246,13 @@
       "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.40/parche-121-122.faropatch",
       "bytes": 1134400,
       "sha256": "ecbb76df9a4c5990680ddf06da89aed896182c1649a6aa56f1636535c8537eb9"
+    },
+    {
+      "desde": 122,
+      "hasta": 123,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.41/parche-122-123.faropatch",
+      "bytes": 42063558,
+      "sha256": "88512323992ad32824d20c75cfc9acab56de6a8c1ff8e8b873c0b5dafe8d9388"
     }
   ]
 }
