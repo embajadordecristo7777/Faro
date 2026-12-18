@@ -1,13 +1,13 @@
 {
-  "versionNombre": "7.35",
-  "versionCodigo": 117,
-  "apkUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.35/faro-7.35.apk",
+  "versionNombre": "7.36",
+  "versionCodigo": 118,
+  "apkUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.36/faro-7.36.apk",
   "apkBytes": 147848431,
-  "apkSha256": "e2c1af8b8d2d73924be7b5c61b319d519267fd12b19bf68b32bc2edab7fb6fd0",
-  "parcheUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.35/parche-116-117.faropatch",
-  "parcheBytes": 1130805,
-  "parcheSha256": "bde62242fc80af262adaf0238f1d0941148d880be382522e3164148d373f7cbc",
-  "parcheDesde": 116,
+  "apkSha256": "c9cea21fabf861d926c8e2252a24753ea2f07c0c78a6067665f294cc18e2d453",
+  "parcheUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.36/parche-117-118.faropatch",
+  "parcheBytes": 1259539,
+  "parcheSha256": "67717ce3a2f5189993ab32f1fded862385c5ac2c891614424582201138b224b2",
+  "parcheDesde": 117,
   "parches": [
     {
       "desde": 88,
@@ -211,6 +211,13 @@
       "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.35/parche-116-117.faropatch",
       "bytes": 1130805,
       "sha256": "bde62242fc80af262adaf0238f1d0941148d880be382522e3164148d373f7cbc"
+    },
+    {
+      "desde": 117,
+      "hasta": 118,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.36/parche-117-118.faropatch",
+      "bytes": 1259539,
+      "sha256": "67717ce3a2f5189993ab32f1fded862385c5ac2c891614424582201138b224b2"
     }
   ]
 }
