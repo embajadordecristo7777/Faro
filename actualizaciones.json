@@ -1,13 +1,13 @@
 {
-  "versionNombre": "7.43",
-  "versionCodigo": 125,
-  "apkUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.43/faro-7.43.apk",
-  "apkBytes": 91959449,
-  "apkSha256": "a292ebe72f2eabbbdbf57c6e97c0682fcd459dac9d86c91d2204f9bef9228c66",
-  "parcheUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.43/parche-124-125.faropatch",
-  "parcheBytes": 9734356,
-  "parcheSha256": "4f2fb03049294378b274c5198f6bacd7f94b88aa06cbaa91a5578fbba295e2e7",
-  "parcheDesde": 124,
+  "versionNombre": "7.44",
+  "versionCodigo": 126,
+  "apkUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.44/faro-7.44.apk",
+  "apkBytes": 91960797,
+  "apkSha256": "f737e633ff255b6c73dc59dfbb72d58272bb53789fcca4eabc2d8cb64e0c13e3",
+  "parcheUrl": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.44/parche-125-126.faropatch",
+  "parcheBytes": 11066592,
+  "parcheSha256": "8f4304d8abc3d09da500ef373e24be2938d4ce9f84788b2cde8fc43c50579ee5",
+  "parcheDesde": 125,
   "parches": [
     {
       "desde": 88,
@@ -249,6 +249,13 @@
     },
     {
       "desde": 122,
+      "hasta": 126,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.44/parche-122-126.faropatch",
+      "bytes": 42075195,
+      "sha256": "dcb9a64f9eee357f0f1b27d2756880ff81c9422ba0cc8e2444e4aae1551801de"
+    },
+    {
+      "desde": 122,
       "hasta": 125,
       "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.43/parche-122-125.faropatch",
       "bytes": 42068605,
@@ -281,6 +288,13 @@
       "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.43/parche-124-125.faropatch",
       "bytes": 9734356,
       "sha256": "4f2fb03049294378b274c5198f6bacd7f94b88aa06cbaa91a5578fbba295e2e7"
+    },
+    {
+      "desde": 125,
+      "hasta": 126,
+      "url": "https://github.com/embajadordecristo7777/Faro/releases/download/v7.44/parche-125-126.faropatch",
+      "bytes": 11066592,
+      "sha256": "8f4304d8abc3d09da500ef373e24be2938d4ce9f84788b2cde8fc43c50579ee5"
     }
   ]
 }
